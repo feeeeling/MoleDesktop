@@ -1,0 +1,42 @@
+# Swift Package Manager & Build Artifacts
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+
+# Distribution & Release Bundles
+dist/
+dist/*.app
+dist/*.zip
+dist/*.sha256
+*.zip
+*.sha256
+*.dmg
+*.pkg
+*.app/
+
+# Xcode, IDE & Agent Tooling
+*.xcodeproj/
+*.xcworkspace/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.vscode/
+.idea/
+.agents/
+
+# Local Redesign Archives & Internal Drafts
+docs/redesign/
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+
+# Logs & Temporary Files
+*.log
+*.tmp
+*.swp
+*~
