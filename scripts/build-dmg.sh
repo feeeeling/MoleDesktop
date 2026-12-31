@@ -18,9 +18,9 @@ fi
 if [[ -n "${APP_VERSION:-}" ]]; then
     VERSION="$APP_VERSION"
 elif [[ -f "$APP_BUNDLE/Contents/Info.plist" ]]; then
-    VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || echo "1.1.0")"
+    VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || echo "1.1.1")"
 else
-    VERSION="1.1.0"
+    VERSION="1.1.1"
 fi
 
 DMG_FILENAME="${APP_NAME}-${VERSION}-${ARCH}.dmg"

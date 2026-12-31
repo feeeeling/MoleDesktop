@@ -7,8 +7,8 @@ set -euo pipefail
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/feeeeling/MoleDesktop/main/scripts/install.sh | bash
-#   MOLE_VERSION=1.1.0 curl -fsSL https://raw.githubusercontent.com/feeeeling/MoleDesktop/main/scripts/install.sh | bash
-#   bash scripts/install.sh --dry-run [--version 1.1.0]
+#   MOLE_VERSION=1.1.1 curl -fsSL https://raw.githubusercontent.com/feeeeling/MoleDesktop/main/scripts/install.sh | bash
+#   bash scripts/install.sh --dry-run [--version 1.1.1]
 
 REPO="${MOLE_REPO:-feeeeling/MoleDesktop}"
 APP_NAME="MoleDesktop"
@@ -24,7 +24,7 @@ Usage:
   install.sh [options]
 
 Options:
-  --version <ver>       Install a specific release version (e.g. 1.1.0 or v1.1.0)
+  --version <ver>       Install a specific release version (e.g. 1.1.1 or v1.1.1)
   --install-dir <dir>   Target Applications folder (default: /Applications)
   --dry-run             Preview download URLs and install actions without modifying the system
   -h, --help            Show this help message
@@ -113,11 +113,11 @@ else
         VERSION_SOURCE="github-latest"
     else
         if [[ "$DRY_RUN" == "1" ]]; then
-            VERSION="1.1.0"
+            VERSION="1.1.1"
             VERSION_SOURCE="fallback-preview (GitHub API unreachable or no release published yet)"
         else
             error "Failed to query the latest release from github.com/${REPO}."
-            echo "Tip: specify a version explicitly via MOLE_VERSION=1.1.0" >&2
+            echo "Tip: specify a version explicitly via MOLE_VERSION=1.1.1" >&2
             exit 1
         fi
     fi

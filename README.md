@@ -11,7 +11,7 @@
 *Meridian × Prism — A native macOS 14+ SwiftUI studio for the open-source Mole engine. Zero-dependency install, OKLCH dynamic themes, instant bilingual switching, and Trash-first filesystem safety.*
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.1.0-0D7A5F?style=flat-square" alt="Version v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.1.1-0D7A5F?style=flat-square" alt="Version v1.1.1" />
   <img src="https://img.shields.io/badge/macOS-14.0%2B-192127?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/Swift_6-%26_SwiftUI-0D7A5F?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & SwiftUI" />
   <img src="https://img.shields.io/badge/Apple_Silicon-arm64-414E57?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon arm64" />
@@ -50,7 +50,7 @@
 
 ## Quick Install
 
-**MoleDesktop v1.1.0 bundles the open-source [Mole CLI](https://github.com/tw93/Mole) engine directly inside the app bundle** (`GPL-3.0-or-later`) — no pre-installed CLI or Homebrew required. If you already have `mole` installed via Homebrew, MoleDesktop automatically prefers your system CLI when available.
+**MoleDesktop v1.1.1 bundles the open-source [Mole CLI](https://github.com/tw93/Mole) engine directly inside the app bundle** (`GPL-3.0-or-later`) — no pre-installed CLI or Homebrew required. If you already have `mole` installed via Homebrew, MoleDesktop automatically prefers your system CLI when available.
 
 ### 1. One-Line Installer (Recommended — Zero Prerequisites)
 
@@ -70,12 +70,12 @@ brew install --cask feeeeling/tap/moledesktop
 
 ### 3. Standard Drag-to-Install `.dmg` Disk Image
 
-1. Download **`MoleDesktop-1.1.0-arm64.dmg`** from **GitHub Releases** (includes built-in Mole CLI engine).
+1. Download **`MoleDesktop-1.1.1-arm64.dmg`** from **GitHub Releases** (includes built-in Mole CLI engine).
 2. *(Optional)* Verify the SHA-256 checksum:
 
    ```bash
-   shasum -a 256 MoleDesktop-1.1.0-arm64.dmg
-   # Expected: a1b36be937ccab3d435497a815abd4351c8b8ffa67f0f9b4c8eaefc27887068d
+   shasum -a 256 MoleDesktop-1.1.1-arm64.dmg
+   # Expected: 8776656e8b22916688ca2798b744660f70cb63398218b79bde45412ad5bb9d4f
    ```
 
 3. Open the `.dmg` and drag **`MoleDesktop.app`** into **Applications**.
@@ -90,14 +90,14 @@ brew install --cask feeeeling/tap/moledesktop
 Requires **macOS 14.0+ (Sonoma)** and Swift 5.10 / Swift 6 toolchain (`xcode-select --install`):
 
 ```bash
-# Run all 70 isolated unit tests (OKLCH contrast, L10n, hover engine, TOCTOU guards, whitelists & plans)
+# Run all 72 isolated unit tests (OKLCH contrast, L10n, hover engine, uninstall escalation, TOCTOU guards & plans)
 swift test
 
 # Build & ad-hoc sign Release app bundle -> dist/MoleDesktop.app
-APP_VERSION=1.1.0 ./scripts/build-app.sh
+APP_VERSION=1.1.1 ./scripts/build-app.sh
 
-# Build drag-to-install Retina DMG + SHA-256 -> dist/MoleDesktop-1.1.0-arm64.dmg
-APP_VERSION=1.1.0 ./scripts/build-dmg.sh
+# Build drag-to-install Retina DMG + SHA-256 -> dist/MoleDesktop-1.1.1-arm64.dmg
+APP_VERSION=1.1.1 ./scripts/build-dmg.sh
 ```
 
 ---
@@ -240,7 +240,7 @@ MoleDesktop/
 │       ├── State/                 # Isolated @Observable stores (Telemetry, Storage, Software, KeepAwake)
 │       └── Views/                 # Overview, Clean, Disk, Apps, Care, Embedded Settings & MenuBarHUDView
 ├── Tests/
-│   └── MoleDesktopTests/          # 70 unit tests (48-theme WCAG contrast, L10n, hover engine, TOCTOU safety, plans & engine resolution)
+│   └── MoleDesktopTests/          # 72 unit tests (48-theme WCAG contrast, L10n, hover engine, uninstall escalation, TOCTOU safety & plans)
 ├── packaging/
 │   └── homebrew/moledesktop.rb    # Official Homebrew Cask definition
 └── scripts/

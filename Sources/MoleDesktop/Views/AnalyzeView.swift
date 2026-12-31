@@ -14,7 +14,7 @@ struct AnalyzeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var chartMode: DiskMapChartMode = .sunburst
-    @State private var hoveredID: String?
+    @State private var hoverCoordinator = DiskMapHoverCoordinator()
 
     private var storage: StorageWorkbenchStore { state.storage }
     private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
@@ -135,7 +135,7 @@ struct AnalyzeView: View {
                         canNavigateUp: storage.analyzeBreadcrumbs.count > 1,
                         chartMode: chartMode,
                         focusedPath: storage.focusedDiskNodePath,
-                        hoveredID: $hoveredID,
+                        hoverCoordinator: hoverCoordinator,
                         onFocusNode: { storage.focusedDiskNodePath = $0.path },
                         onDrillDown: { storage.drillDown(into: $0) },
                         onNavigateUp: {
@@ -149,7 +149,7 @@ struct AnalyzeView: View {
                         storage: storage,
                         parent: current,
                         focusedPath: storage.focusedDiskNodePath,
-                        hoveredID: $hoveredID,
+                        hoverCoordinator: hoverCoordinator,
                         onFocus: { storage.focusedDiskNodePath = $0.path },
                         onDrillDown: { storage.drillDown(into: $0) },
                         onRequestTrash: { storage.requestDiskNodeTrashConfirmation($0) }

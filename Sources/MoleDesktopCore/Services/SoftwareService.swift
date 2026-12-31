@@ -481,6 +481,76 @@ public final class SoftwareService: Sendable {
         )
     }
 
+    /// Commits a frozen `UninstallExecutionPlan` using a single-prompt macOS administrator-elevated
+    /// move-to-Trash batch after re-running live running-app and Fail-Closed whitelist preflight checks.
+    public func commitUninstallPlanWithAdministratorPrivileges(
+        _ plan: UninstallExecutionPlan,
+        homeDirectory customHome: String? = nil,
+        elevatedBatchExecutor: ([(path: String, expectedIdentity: FileIdentitySnapshot?)], [String], WhitelistLoadOutcome?, String) -> [SafeTrashOutcome] = PathSafetyGuard.trashItemsWithAdministratorPrivileges
+    ) -> UninstallExecutionReceipt {
+        let effectiveHome = customHome ?? homeDirectory
+        let liveRunning = detectRunningInstances(of: plan.app)
+        let liveWhitelistOutcome = whitelistService.loadUninstallProtectionOutcome()
+
+        var preflightBlocks: [UninstallCommitBlockReason] = []
+        if !liveRunning.isEmpty {
+            preflightBlocks.append(.appCurrentlyRunning(instances: liveRunning))
+        }
+        if case .failed(_, let error) = liveWhitelistOutcome {
+            preflightBlocks.append(
+                .whitelistUnavailable(detail: error.errorDescription ?? "Uninstall protection whitelist unreadable.")
+            )
+        }
+        if plan.readyItems.isEmpty {
+            preflightBlocks.append(.noItemsSelected)
+        }
+
+        if !preflightBlocks.isEmpty {
+            let abortedOutcomes: [SafeTrashOutcome] = plan.readyItems.map { item in
+                if case .failed(_, let error) = liveWhitelistOutcome {
+                    return .whitelistUnavailable(
+                        path: item.standardizedPath,
+                        detail: error.errorDescription ?? "Uninstall protection whitelist unreadable."
+                    )
+                }
+                let reason = preflightBlocks.map(\.userFacingExplanation).joined(separator: " ")
+                return .failed(path: item.standardizedPath, detail: reason)
+            }
+            return UninstallExecutionReceipt(
+                plan: plan,
+                runningInstancesAtCommit: liveRunning,
+                batchReport: TrashBatchExecutionReport(
+                    outcomes: abortedOutcomes,
+                    preBlockedItems: plan.blockedItems,
+                    freedBytes: 0
+                ),
+                blockedByCommitPreflight: preflightBlocks
+            )
+        }
+
+        let mergedWhitelist = Array(
+            Set(plan.frozenUninstallWhitelist + ((try? liveWhitelistOutcome.patternsOrThrow()) ?? []))
+        )
+        let batchInputs = plan.readyItems.map { (path: $0.standardizedPath, expectedIdentity: Optional($0.frozenIdentity)) }
+        let outcomes = elevatedBatchExecutor(batchInputs, mergedWhitelist, liveWhitelistOutcome, effectiveHome)
+
+        let bytesByPath = Dictionary(uniqueKeysWithValues: plan.readyItems.map { ($0.standardizedPath, $0.leftover.sizeBytes) })
+        let freedBytes = outcomes.reduce(Int64(0)) { sum, outcome in
+            outcome.didMoveToTrash ? sum + (bytesByPath[outcome.path] ?? 0) : sum
+        }
+
+        return UninstallExecutionReceipt(
+            plan: plan,
+            runningInstancesAtCommit: liveRunning,
+            batchReport: TrashBatchExecutionReport(
+                outcomes: outcomes,
+                preBlockedItems: plan.blockedItems,
+                freedBytes: freedBytes
+            ),
+            blockedByCommitPreflight: []
+        )
+    }
+
     // MARK: - Read-Only LaunchAgents Plist Inspection (R3-21)
 
     /// Scans user-level and local LaunchAgents plists (read-only), strictly distinguishing `.verified`,

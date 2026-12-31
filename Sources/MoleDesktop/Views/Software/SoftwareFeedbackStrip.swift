@@ -5,6 +5,12 @@ import MoleDesktopCore
 struct SoftwareFeedbackStrip: View {
     let banner: WorkbenchFeedbackBanner
     let outcomes: [SafeTrashOutcome]
+    var showPermissionActions: Bool = false
+    var showFullDiskAccessAction: Bool = false
+    var isRetryingWithAdmin: Bool = false
+    var onRetryWithAdmin: (() -> Void)? = nil
+    var onOpenAppManagement: (() -> Void)? = nil
+    var onOpenFullDiskAccess: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     @Environment(\.meridianTheme) private var theme
@@ -79,6 +85,72 @@ struct SoftwareFeedbackStrip: View {
                 }
                 .buttonStyle(PrismIconButtonStyle(size: 22, cornerRadius: 6))
                 .help(L10n.close(l10n.resolved))
+            }
+
+            if showPermissionActions {
+                HStack(spacing: 8) {
+                    if let onRetryWithAdmin {
+                        Button(action: onRetryWithAdmin) {
+                            HStack(spacing: 5) {
+                                if isRetryingWithAdmin {
+                                    PrismScanningRing(size: 10.5, lineWidth: 1.5)
+                                } else {
+                                    Image(systemName: "lock.open.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                Text(
+                                    isRetryingWithAdmin
+                                        ? l10n.tr("正在管理员提权移至废纸篓…", "Moving to Trash as Admin…")
+                                        : l10n.tr("以管理员权限重试", "Retry as Admin")
+                                )
+                                .font(.system(size: 11, weight: .semibold))
+                            }
+                        }
+                        .buttonStyle(PrismSoftPillButtonStyle(tone: .caution, horizontalPadding: 9, verticalPadding: 4))
+                        .disabled(isRetryingWithAdmin)
+                    }
+
+                    if let onOpenAppManagement {
+                        Button(action: onOpenAppManagement) {
+                            HStack(spacing: 4.5) {
+                                Image(systemName: "gearshape.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(l10n.tr("打开「应用管理」权限", "Open App Management"))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                        }
+                        .buttonStyle(
+                            PrismSecondaryButtonStyle(
+                                cornerRadius: 7,
+                                horizontalPadding: 9,
+                                height: 24,
+                                surface: .card
+                            )
+                        )
+                    }
+
+                    if showFullDiskAccessAction, let onOpenFullDiskAccess {
+                        Button(action: onOpenFullDiskAccess) {
+                            HStack(spacing: 4.5) {
+                                Image(systemName: "externaldrive.badge.checkmark")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(l10n.tr("完全磁盘访问权限", "Full Disk Access"))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                        }
+                        .buttonStyle(
+                            PrismSecondaryButtonStyle(
+                                cornerRadius: 7,
+                                horizontalPadding: 9,
+                                height: 24,
+                                surface: .card
+                            )
+                        )
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 2)
             }
 
             if showOutcomesAudit && hasExpandableItems {

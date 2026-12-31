@@ -5,8 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_NAME="MoleDesktop"
 BUNDLE_ID="fit.mole.MoleDesktop"
-VERSION="${APP_VERSION:-1.1.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-2}"
+VERSION="${APP_VERSION:-1.1.1}"
+BUILD_NUMBER="${BUILD_NUMBER:-3}"
 DIST_DIR="${DIST_DIR:-$PROJECT_DIR/dist}"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 ICON_ARTWORK="${ICON_ARTWORK:-$PROJECT_DIR/assets/icons/icon-obsidian-raw.png}"
@@ -190,6 +190,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>MoleDesktop uses Finder to safely move protected applications and associated data to the Trash when macOS App Management permissions require Finder mediation.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Licensed under GNU GPL-3.0-or-later. Powered by open-source Mole CLI (https://mole.fit).</string>
 </dict>

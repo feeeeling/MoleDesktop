@@ -39,6 +39,7 @@ final class SoftwareMaintenanceStore {
     var lastUninstallOutcomes: [SafeTrashOutcome] = []
     var lastUninstallReceipt: UninstallExecutionReceipt?
     var pendingUninstallPlan: UninstallExecutionPlan?
+    var permissionDeniedRetryPlan: UninstallExecutionPlan?
     var selectedAppRunningInstances: [RunningAppDescriptor] = []
     /// Monotonic counter incremented ONLY after a new `installedApps` list is committed (`R3-18`).
     var appsRefreshToken: Int = 0
@@ -328,11 +329,57 @@ final class SoftwareMaintenanceStore {
         pendingUninstallPlan = softwareService.prepareUninstallPlan(for: current.app, leftovers: selectedAppLeftovers)
     }
 
+    /// True when the last uninstall attempt hit at least one macOS permission restriction.
+    var lastUninstallHadPermissionDenied: Bool {
+        lastUninstallOutcomes.contains {
+            if case .permissionDenied = $0 { return true }
+            return false
+        } || (lastUninstallReceipt?.plan.blockedItems.contains {
+            if case .permissionDenied = $0.reason { return true }
+            return false
+        } ?? false)
+    }
+
+    /// True when any permission-denied item resides inside a TCC App-Data protected container.
+    var lastUninstallDeniedInsideContainers: Bool {
+        let paths = lastUninstallOutcomes.compactMap { outcome -> String? in
+            if case .permissionDenied(let path, _) = outcome { return path }
+            return nil
+        }
+        return paths.contains {
+            $0.contains("/Library/Containers/") || $0.contains("/Library/Group Containers/")
+        }
+    }
+
     /// Commits the exact frozen `UninstallExecutionPlan` approved by the user with cooperative cancellation (`R3-05`, `R3-07`, `R3-08`, `R3-09`, `R4-01`).
+    /// Uses `PathSafetyGuard.interactiveTrashExecutor` (direct `FileManager.trashItem` with automatic Finder fallback on permission denied).
     func commitUninstallPlan(_ plan: UninstallExecutionPlan) {
+        executeUninstallPlan(plan, useAdministratorPrivileges: false)
+    }
+
+    /// Retries only the remaining permission-denied items from the last uninstall using a single native macOS administrator authorization prompt.
+    func retryPermissionDeniedWithAdministratorPrivileges() {
+        guard let retryPlan = permissionDeniedRetryPlan, !isExecutingUninstall else { return }
+        executeUninstallPlan(retryPlan, useAdministratorPrivileges: true)
+    }
+
+    func openAppManagementSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func executeUninstallPlan(_ plan: UninstallExecutionPlan, useAdministratorPrivileges: Bool) {
         guard !isExecutingUninstall else { return }
         isExecutingUninstall = true
         isCancellingUninstall = false
+        permissionDeniedRetryPlan = nil
 
         let service = softwareService
         uninstallWorkerTask?.cancel()
@@ -340,7 +387,15 @@ final class SoftwareMaintenanceStore {
         uninstallTask = Task { [weak self] in
             guard let self else { return }
             let worker = Task.detached(priority: .userInitiated) { () -> (UninstallExecutionReceipt, Bool) in
-                let receipt = service.commitUninstallPlan(plan)
+                let receipt: UninstallExecutionReceipt
+                if useAdministratorPrivileges {
+                    receipt = service.commitUninstallPlanWithAdministratorPrivileges(plan)
+                } else {
+                    receipt = service.commitUninstallPlan(
+                        plan,
+                        trashExecutor: PathSafetyGuard.interactiveTrashExecutor
+                    )
+                }
                 let wasCancelled = Task.isCancelled
                 return (receipt, wasCancelled)
             }
@@ -375,12 +430,33 @@ final class SoftwareMaintenanceStore {
             let modeLabel = plan.includesAppBundle ? "app & leftovers" : "leftovers"
             let reasons = report.failureReasons
 
+            // Capture remaining permission-denied items for optional one-click administrator retry
+            let deniedPaths = Set(report.outcomes.compactMap { outcome -> String? in
+                if case .permissionDenied(let path, _) = outcome { return path }
+                return nil
+            })
+            if !deniedPaths.isEmpty {
+                let retryReadyItems = plan.readyItems.filter { deniedPaths.contains($0.standardizedPath) }
+                if !retryReadyItems.isEmpty {
+                    self.permissionDeniedRetryPlan = UninstallExecutionPlan(
+                        app: plan.app,
+                        readyItems: retryReadyItems,
+                        blockedItems: [],
+                        runningInstances: [],
+                        frozenUninstallWhitelist: plan.frozenUninstallWhitelist,
+                        commitBlockReasons: []
+                    )
+                }
+            }
+
             let msg: String
             if wasCancelled {
                 let remaining = max(0, plan.readyItems.count - report.outcomes.count)
                 msg = "Uninstall cancelled after moving \(ByteFormatting.pluralized(report.trashedCount, singular: "item")) to Trash (\(ByteFormatting.format(report.freedBytes))); \(remaining) not processed."
             } else if reasons.isEmpty && report.trashedCount > 0 {
                 msg = "Moved \(ByteFormatting.pluralized(report.trashedCount, singular: "\(modeLabel) item")) for \(plan.app.name) to Trash (\(ByteFormatting.format(report.freedBytes)))."
+            } else if !deniedPaths.isEmpty && report.trashedCount == 0 {
+                msg = "macOS permission restricted moving \(plan.app.name) to Trash. Grant App Management or retry with administrator privileges."
             } else if report.trashedCount == 0 {
                 msg = reasons.first ?? "No items for \(plan.app.name) were moved to Trash."
             } else {

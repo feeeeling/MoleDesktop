@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -387,6 +388,230 @@ public enum PathSafetyGuard {
         var resultingURL: NSURL?
         try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
         return resultingURL as URL?
+    }
+
+    /// Composes a direct Trash executor with a permission-denied fallback executor.
+    /// Non-permission errors (e.g. read-only volume, missing item) propagate immediately without invoking the fallback.
+    public static func resilientTrashExecutor(
+        directExecutor: @escaping TrashExecutor = systemTrashExecutor,
+        fallbackExecutor: @escaping TrashExecutor
+    ) -> TrashExecutor {
+        return { url in
+            do {
+                return try directExecutor(url)
+            } catch {
+                let nsError = error as NSError
+                guard isPermissionError(nsError) else {
+                    throw error
+                }
+                return try fallbackExecutor(url)
+            }
+        }
+    }
+
+    /// Interactive production Trash executor:
+    /// 1) Fast direct `FileManager.trashItem` (zero prompt)
+    /// 2) On permission denied (e.g. macOS TCC App Management or `root:wheel` `.app` bundles),
+    ///    delegates to Finder (`NSWorkspace.recycle` then Finder AppleEvent) so Finder's own
+    ///    App Management privileges and native Touch ID/password elevation handle the move to Trash.
+    public static let interactiveTrashExecutor: TrashExecutor = resilientTrashExecutor(
+        directExecutor: systemTrashExecutor,
+        fallbackExecutor: finderTrashExecutor
+    )
+
+    /// Delegates moving a non-symlink path to Trash via Finder (`NSWorkspace.recycle` first,
+    /// falling back to Finder AppleScript `delete`). Never resolves symlinks via `as alias`.
+    public static let finderTrashExecutor: TrashExecutor = { url in
+        let standardized = url.standardizedFileURL.path
+        if let snap = FileIdentitySnapshot.capture(at: standardized), snap.isSymbolicLink {
+            throw NSError(
+                domain: NSCocoaErrorDomain,
+                code: NSFileWriteNoPermissionError,
+                userInfo: [NSLocalizedDescriptionKey: "Refusing Finder alias resolution for symbolic link: \(standardized)"]
+            )
+        }
+
+        // Stage 2a: NSWorkspace.recycle (uses Finder's FileOperation XPC without needing AppleEvents)
+        if let recycledURL = try? recycleViaWorkspace(url: url),
+           !itemExistsOnDisk(atPath: standardized)
+        {
+            return recycledURL
+        }
+
+        // Stage 2b: Finder AppleScript delete (passes path via argv — immune to injection)
+        return try trashViaFinderAppleScript(url: url)
+    }
+
+    /// Executes a single-prompt administrator-elevated move-to-user-Trash batch for items that
+    /// already passed Fail-Closed whitelist, protection boundary, and TOCTOU identity checks.
+    /// Moves items into the invoking user's `~/.Trash` (never `rm -rf`) so deletion remains recoverable.
+    public static func trashItemsWithAdministratorPrivileges(
+        items: [(path: String, expectedIdentity: FileIdentitySnapshot?)],
+        whitelist: [String] = [],
+        whitelistOutcome: WhitelistLoadOutcome? = nil,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> [SafeTrashOutcome] {
+        guard !items.isEmpty else { return [] }
+
+        if let outcome = whitelistOutcome, case .failed(_, let error) = outcome {
+            let detail = error.errorDescription ?? "Protection whitelist unreadable."
+            return items.map {
+                .whitelistUnavailable(path: expandAndStandardize($0.path, homeDirectory: homeDirectory), detail: detail)
+            }
+        }
+
+        let effectiveWhitelist: [String]
+        if let outcome = whitelistOutcome, let patterns = try? outcome.patternsOrThrow() {
+            effectiveWhitelist = whitelist.isEmpty ? patterns : Array(Set(whitelist + patterns))
+        } else {
+            effectiveWhitelist = whitelist
+        }
+
+        var results = Array<SafeTrashOutcome?>(repeating: nil, count: items.count)
+        var verifiedBatch: [(index: Int, path: String, snapshot: FileIdentitySnapshot)] = []
+
+        for (idx, item) in items.enumerated() {
+            let standardized = expandAndStandardize(item.path, homeDirectory: homeDirectory)
+            if isInTrash(item.path, homeDirectory: homeDirectory) {
+                results[idx] = .alreadyInTrash(path: standardized.isEmpty ? item.path : standardized)
+                continue
+            }
+            let guidance = inspectProtection(for: item.path, homeDirectory: homeDirectory)
+            if guidance.isProtected {
+                results[idx] = .protected(path: standardized.isEmpty ? item.path : standardized, reason: guidance.reason)
+                continue
+            }
+            if matchingWhitelistPattern(for: standardized, whitelist: effectiveWhitelist, homeDirectory: homeDirectory) != nil {
+                results[idx] = .whitelisted(path: standardized)
+                continue
+            }
+            guard let currentSnapshot = FileIdentitySnapshot.capture(at: standardized, homeDirectory: homeDirectory) else {
+                results[idx] = .notFound(path: standardized)
+                continue
+            }
+            if let expected = item.expectedIdentity, let mismatch = expected.mismatchReason(comparedTo: currentSnapshot) {
+                results[idx] = .identityChanged(path: standardized, detail: mismatch)
+                continue
+            }
+            verifiedBatch.append((idx, standardized, currentSnapshot))
+        }
+
+        guard !verifiedBatch.isEmpty else {
+            return results.compactMap { $0 }
+        }
+
+        let homeStd = URL(fileURLWithPath: homeDirectory).standardizedFileURL.path
+        let trashDir = "\(homeStd)/.Trash"
+        let uid = getuid()
+        let gid = getgid()
+
+        var scriptLines: [String] = [
+            "set -u",
+            "TRASH=\(shellSingleQuote(trashDir))",
+            "/bin/mkdir -p \"$TRASH\""
+        ]
+
+        for entry in verifiedBatch {
+            let srcQuoted = shellSingleQuote(entry.path)
+            scriptLines.append("""
+            SRC=\(srcQuoted)
+            BASE=$(/usr/bin/basename "$SRC")
+            DEST="$TRASH/$BASE"
+            if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+              DEST="$TRASH/${BASE}.$(/bin/date +%H%M%S).$$.\(entry.index)"
+            fi
+            if ERR=$(/bin/mv -f -- "$SRC" "$DEST" 2>&1); then
+              /usr/sbin/chown -h \(uid):\(gid) "$DEST" 2>/dev/null || true
+              printf '%s\\tOK\\t%s\\n' "\(entry.index)" "$DEST"
+            else
+              CLEAN_ERR=$(printf '%s' "$ERR" | /usr/bin/tr '\\n\\t' '  ')
+              printf '%s\\tERR\\t%s\\n' "\(entry.index)" "$CLEAN_ERR"
+            fi
+            """)
+        }
+
+        let shellCommand = scriptLines.joined(separator: "\n")
+        let appleScript = """
+        on run argv
+            set shellCmd to item 1 of argv
+            do shell script shellCmd with administrator privileges
+        end run
+        """
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", appleScript, "--", shellCommand]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            for entry in verifiedBatch {
+                results[entry.index] = .failed(path: entry.path, detail: error.localizedDescription)
+            }
+            return results.compactMap { $0 }
+        }
+
+        let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+
+        if proc.terminationStatus != 0 {
+            let trimmedErr = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isCanceled = trimmedErr.contains("(-128)") || trimmedErr.localizedCaseInsensitiveContains("User canceled")
+            let isPerm = !isCanceled && (
+                trimmedErr.localizedCaseInsensitiveContains("Operation not permitted")
+                || trimmedErr.localizedCaseInsensitiveContains("Permission denied")
+                || trimmedErr.contains("(-1743)")
+            )
+            let detail = isCanceled
+                ? "Administrator authentication was cancelled."
+                : (trimmedErr.isEmpty ? "Administrator Trash operation exited with status \(proc.terminationStatus)." : trimmedErr)
+            for entry in verifiedBatch {
+                results[entry.index] = isPerm
+                    ? .permissionDenied(path: entry.path, detail: detail)
+                    : .failed(path: entry.path, detail: detail)
+            }
+            return results.compactMap { $0 }
+        }
+
+        var parsedByIndex: [Int: (ok: Bool, payload: String)] = [:]
+        for line in stdout.components(separatedBy: .newlines) where !line.isEmpty {
+            let parts = line.components(separatedBy: "\t")
+            guard parts.count >= 3, let idx = Int(parts[0]) else { continue }
+            let ok = parts[1] == "OK"
+            let payload = parts.dropFirst(2).joined(separator: "\t")
+            parsedByIndex[idx] = (ok, payload)
+        }
+
+        for entry in verifiedBatch {
+            guard let parsed = parsedByIndex[entry.index] else {
+                results[entry.index] = .failed(path: entry.path, detail: "Administrator Trash did not report an outcome for this path.")
+                continue
+            }
+            if parsed.ok {
+                if let after = FileIdentitySnapshot.capture(at: entry.path, homeDirectory: homeDirectory),
+                   after.identityKey == entry.snapshot.identityKey
+                {
+                    results[entry.index] = .failed(path: entry.path, detail: "Item remained at original path after administrator Trash move.")
+                } else {
+                    results[entry.index] = .trashed(originalPath: entry.path, trashURL: URL(fileURLWithPath: parsed.payload))
+                }
+            } else {
+                let errText = parsed.payload.isEmpty ? "Permission denied." : parsed.payload
+                let lower = errText.lowercased()
+                if lower.contains("operation not permitted") || lower.contains("permission denied") {
+                    results[entry.index] = .permissionDenied(path: entry.path, detail: errText)
+                } else {
+                    results[entry.index] = .failed(path: entry.path, detail: errText)
+                }
+            }
+        }
+
+        return results.compactMap { $0 }
     }
 
     private static let immutableSystemExactPaths: Set<String> = [
@@ -1093,6 +1318,109 @@ public enum PathSafetyGuard {
     }
 
     // MARK: - Internal Helpers
+
+    private static func recycleViaWorkspace(url: URL) throws -> URL? {
+        final class RecycleBox: @unchecked Sendable {
+            var trashedURL: URL?
+            var error: Error?
+        }
+        let box = RecycleBox()
+        let sem = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.recycle([url]) { newURLs, error in
+            box.trashedURL = newURLs[url] ?? newURLs.values.first
+            box.error = error
+            sem.signal()
+        }
+        let waitResult = sem.wait(timeout: .now() + 20)
+        if waitResult == .timedOut {
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(ETIMEDOUT),
+                userInfo: [NSLocalizedDescriptionKey: "Finder recycle request timed out."]
+            )
+        }
+        if let err = box.error {
+            throw err
+        }
+        return box.trashedURL
+    }
+
+    private static func trashViaFinderAppleScript(url: URL) throws -> URL? {
+        let standardized = url.standardizedFileURL.path
+        let script = """
+        on run argv
+            set targetPath to item 1 of argv
+            set targetFile to POSIX file targetPath as alias
+            tell application "Finder"
+                set trashedItem to delete targetFile
+                try
+                    return POSIX path of (trashedItem as alias)
+                on error
+                    return ""
+                end try
+            end tell
+        end run
+        """
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script, "--", standardized]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+
+        try proc.run()
+        proc.waitUntilExit()
+
+        let stdout = (String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let stderr = (String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if proc.terminationStatus != 0 {
+            if stderr.contains("(-128)") || stderr.localizedCaseInsensitiveContains("User canceled") {
+                throw NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSUserCancelledError,
+                    userInfo: [NSLocalizedDescriptionKey: "Finder authentication was cancelled."]
+                )
+            }
+            if stderr.contains("(-1743)")
+                || stderr.contains("(-10004)")
+                || stderr.localizedCaseInsensitiveContains("not authorized")
+                || stderr.localizedCaseInsensitiveContains("permission")
+                || stderr.localizedCaseInsensitiveContains("privilege")
+                || stderr.localizedCaseInsensitiveContains("not permitted")
+            {
+                throw NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSFileWriteNoPermissionError,
+                    userInfo: [NSLocalizedDescriptionKey: stderr.isEmpty ? "Finder permission denied." : stderr]
+                )
+            }
+            throw NSError(
+                domain: NSCocoaErrorDomain,
+                code: NSFileWriteUnknownError,
+                userInfo: [NSLocalizedDescriptionKey: stderr.isEmpty ? "Finder failed to move item to Trash." : stderr]
+            )
+        }
+
+        if !stdout.isEmpty {
+            return URL(fileURLWithPath: stdout)
+        }
+        if !itemExistsOnDisk(atPath: standardized) {
+            let fallbackTrash = URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent(".Trash")
+                .appendingPathComponent(url.lastPathComponent)
+            return fallbackTrash
+        }
+        return nil
+    }
+
+    private static func shellSingleQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 
     private static func containsWildcard(_ pattern: String) -> Bool {
         pattern.contains("*") || pattern.contains("?") || pattern.contains("[")

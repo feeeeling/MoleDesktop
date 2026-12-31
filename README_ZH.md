@@ -11,7 +11,7 @@
 *「Meridian × Prism」—— 为免费开源的 Mole 引擎打造的 macOS 14+ 原生 SwiftUI 空间治理与系统养护工作台。内置引擎一行安装、OKLCH 6×4×3 动态多主题、零重启中英双语热切，以及废纸篓优先的文件系统安全护栏。*
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.1.0-0D7A5F?style=flat-square" alt="Version v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.1.1-0D7A5F?style=flat-square" alt="Version v1.1.1" />
   <img src="https://img.shields.io/badge/macOS-14.0%2B-192127?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/Swift_6-%26_SwiftUI-0D7A5F?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & SwiftUI" />
   <img src="https://img.shields.io/badge/Apple_Silicon-arm64-414E57?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon arm64" />
@@ -50,7 +50,7 @@
 
 ## 零门槛快速安装
 
-**MoleDesktop v1.1.0 已在应用包内直接内置开源 [Mole CLI](https://github.com/tw93/Mole) 引擎**（`GPL-3.0-or-later`），下载即用，**无需提前安装 Homebrew 或 `mole` 命令行**。若本机已通过 Homebrew 安装 `mole`，应用会自动优先调用系统版本。
+**MoleDesktop v1.1.1 已在应用包内直接内置开源 [Mole CLI](https://github.com/tw93/Mole) 引擎**（`GPL-3.0-or-later`），下载即用，**无需提前安装 Homebrew 或 `mole` 命令行**。若本机已通过 Homebrew 安装 `mole`，应用会自动优先调用系统版本。
 
 ### 1. 一行一键安装（最推荐 · 免 Homebrew、免先装 `mole`、免手动 `xattr`）
 
@@ -68,12 +68,12 @@ brew install --cask feeeeling/tap/moledesktop
 
 ### 3. 标准拖拽式 `.dmg` 安装镜像
 
-1. 从 **GitHub Releases** 下载 **`MoleDesktop-1.1.0-arm64.dmg`**（已内置开源 `mole` 引擎，开箱即用）。
+1. 从 **GitHub Releases** 下载 **`MoleDesktop-1.1.1-arm64.dmg`**（已内置开源 `mole` 引擎，开箱即用）。
 2. *（可选）* 核验镜像 SHA-256 摘要：
 
    ```bash
-   shasum -a 256 MoleDesktop-1.1.0-arm64.dmg
-   # 预期输出：a1b36be937ccab3d435497a815abd4351c8b8ffa67f0f9b4c8eaefc27887068d
+   shasum -a 256 MoleDesktop-1.1.1-arm64.dmg
+   # 预期输出：8776656e8b22916688ca2798b744660f70cb63398218b79bde45412ad5bb9d4f
    ```
 
 3. 双击挂载 `.dmg`，将 **`MoleDesktop.app`** 拖入右侧 **Applications** 文件夹即可。
@@ -88,14 +88,14 @@ brew install --cask feeeeling/tap/moledesktop
 需安装 **macOS 14.0 (Sonoma)+** 与 Swift 5.10 / Swift 6 工具链（`xcode-select --install`）：
 
 ```bash
-# 运行全部 70 项隔离单元测试（48 套主题对比度、双语辞典、互斥悬停、TOCTOU 护栏、白名单与执行计划）
+# 运行全部 72 项隔离单元测试（48 套主题对比度、双语辞典、互斥悬停、卸载提权、TOCTOU 护栏与执行计划）
 swift test
 
 # 编译并打包签名 Release 应用（自动内置本地 Mole 引擎）-> dist/MoleDesktop.app
-APP_VERSION=1.1.0 ./scripts/build-app.sh
+APP_VERSION=1.1.1 ./scripts/build-app.sh
 
-# 生成 Retina 拖拽式 DMG 与 SHA-256 -> dist/MoleDesktop-1.1.0-arm64.dmg
-APP_VERSION=1.1.0 ./scripts/build-dmg.sh
+# 生成 Retina 拖拽式 DMG 与 SHA-256 -> dist/MoleDesktop-1.1.1-arm64.dmg
+APP_VERSION=1.1.1 ./scripts/build-dmg.sh
 ```
 
 ---
@@ -238,7 +238,7 @@ MoleDesktop/
 │       ├── State/                 # 按域隔离的 @Observable 状态仓（Telemetry、Storage、Software、KeepAwake）
 │       └── Views/                 # 总览、清理、磁盘、应用、维护、内置主窗设置与菜单栏 HUD
 ├── Tests/
-│   └── MoleDesktopTests/          # 70 项单元测试（48 套配色对比度、双语、互斥悬停、TOCTOU 护栏、计划与引擎解析）
+│   └── MoleDesktopTests/          # 72 项单元测试（48 套配色对比度、双语、互斥悬停、卸载提权、TOCTOU 护栏与执行计划）
 ├── packaging/
 │   └── homebrew/moledesktop.rb    # 官方 Homebrew Cask 配方
 └── scripts/

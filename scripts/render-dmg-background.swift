@@ -16,7 +16,7 @@ guard args.count >= 2 else {
     exit(1)
 }
 let outputPath = args[1]
-let version = args.count >= 3 ? args[2] : "1.1.0"
+let version = args.count >= 3 ? args[2] : "1.1.1"
 
 let logicalWidth: CGFloat = 660
 let logicalHeight: CGFloat = 420

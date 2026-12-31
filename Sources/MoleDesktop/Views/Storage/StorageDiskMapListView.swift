@@ -6,7 +6,7 @@ struct StorageDiskMapListView: View {
     let storage: StorageWorkbenchStore
     let parent: DiskNode
     let focusedPath: String?
-    @Binding var hoveredID: String?
+    let hoverCoordinator: DiskMapHoverCoordinator
     let onFocus: (DiskNode) -> Void
     let onDrillDown: (DiskNode) -> Void
     let onRequestTrash: (DiskNode) -> Void
@@ -16,6 +16,7 @@ struct StorageDiskMapListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var showAllChildren = false
+    @State private var guidanceByPath: [String: ProtectedPathGuidance] = [:]
     @FocusState private var keyboardFocusedPath: String?
 
     private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
@@ -25,9 +26,38 @@ struct StorageDiskMapListView: View {
     private static let shareColumnWidth: CGFloat = 48
     private static let trailingSlotWidth: CGFloat = 44
 
+    private var guidanceCacheKey: String {
+        "\(parent.id)::\(showAllChildren)::\(storage.cleanWhitelistPatterns.joined(separator: "|"))"
+    }
+
+    private func rebuildGuidanceCache(for visible: [DiskNode]) {
+        var next: [String: ProtectedPathGuidance] = [:]
+        next.reserveCapacity(visible.count)
+        for child in visible {
+            next[child.path] = storage.protectionGuidance(for: child.path)
+        }
+        guidanceByPath = next
+    }
+
+    private static func fallbackUnprotectedGuidance(for path: String) -> ProtectedPathGuidance {
+        ProtectedPathGuidance(
+            path: path,
+            isProtected: false,
+            kind: nil,
+            title: "Eligible for Trash",
+            reason: "This path is outside protected system and top-level personal folder boundaries.",
+            suggestedNextStep: "Verify item details and move to Trash when ready.",
+            canTrash: true,
+            canDrillDown: true,
+            canRevealInFinder: true
+        )
+    }
+
     var body: some View {
         let totalCount = parent.children.count
         let visible = showAllChildren ? parent.children : Array(parent.children.prefix(Self.defaultLimit))
+        let chartHoveredID = hoverCoordinator.chartHoveredID
+        let swatches = theme.sunburstSwatches
 
         PrismCard(padding: 0, cornerRadius: MeridianMetrics.cardRadius, fillHeight: true) {
             GeometryReader { geo in
@@ -94,24 +124,26 @@ struct StorageDiskMapListView: View {
                         ScrollView {
                             LazyVStack(spacing: 0) {
                                 ForEach(Array(visible.enumerated()), id: \.element.id) { idx, child in
-                                    let swatches = theme.sunburstSwatches
                                     let swatch = swatches[min(idx, swatches.count - 1)]
                                     let childPrefix = child.path.hasSuffix("/") ? child.path : child.path + "/"
                                     let isRowFocused = (focusedPath == child.path) || (focusedPath?.hasPrefix(childPrefix) == true)
+                                    let cachedGuidance = guidanceByPath[child.path] ?? Self.fallbackUnprotectedGuidance(for: child.path)
                                     DiskMapRankedRow(
                                         child: child,
                                         parentSizeBytes: parent.sizeBytes,
                                         swatch: swatch,
                                         isFocused: isRowFocused,
-                                        isExternallyHovered: hoveredID == child.id,
-                                        guidance: storage.protectionGuidance(for: child.path),
+                                        isExternallyHovered: chartHoveredID == child.id,
+                                        guidance: cachedGuidance,
                                         showShare: showShare,
                                         sizeColumnWidth: Self.sizeColumnWidth,
                                         shareColumnWidth: Self.shareColumnWidth,
                                         trailingSlotWidth: Self.trailingSlotWidth,
                                         onHoverChanged: { entering in
-                                            withAnimation(WorkbenchMotion.hover(entering: entering, reduceMotion: effectiveReduceMotion)) {
-                                                hoveredID = entering ? child.id : (hoveredID == child.id ? nil : hoveredID)
+                                            if entering {
+                                                hoverCoordinator.setListHover(child.id)
+                                            } else {
+                                                hoverCoordinator.clearListHover(ifMatching: child.id)
                                             }
                                         },
                                         onFocus: {
@@ -131,6 +163,11 @@ struct StorageDiskMapListView: View {
                                     }
                                 }
                             }
+                            .background(
+                                DiskMapScrollActivityObserver { scrolling in
+                                    hoverCoordinator.setListScrolling(scrolling)
+                                }
+                            )
                         }
 
                         if !showAllChildren && totalCount > Self.defaultLimit {
@@ -160,6 +197,10 @@ struct StorageDiskMapListView: View {
         }
         .onChange(of: parent.id) { _, _ in
             showAllChildren = false
+        }
+        .task(id: guidanceCacheKey) {
+            let currentVisible = showAllChildren ? parent.children : Array(parent.children.prefix(Self.defaultLimit))
+            rebuildGuidanceCache(for: currentVisible)
         }
     }
 }

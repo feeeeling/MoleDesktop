@@ -7,8 +7,8 @@ set -euo pipefail
 #   scripts/update-cask.sh <version> <sha256-or-sha256-file> [cask-file]
 #
 # Examples:
-#   scripts/update-cask.sh 1.1.0 dist/MoleDesktop-1.1.0-arm64.dmg.sha256
-#   scripts/update-cask.sh v1.1.0 012345...abcdef packaging/homebrew/moledesktop.rb
+#   scripts/update-cask.sh 1.1.1 dist/MoleDesktop-1.1.1-arm64.dmg.sha256
+#   scripts/update-cask.sh v1.1.1 012345...abcdef packaging/homebrew/moledesktop.rb
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"

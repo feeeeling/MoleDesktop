@@ -47,7 +47,18 @@ struct SoftwareView: View {
             topControlStrip(nav: $nav.softwareTab)
 
             if let banner = store.softwareFeedback {
-                SoftwareFeedbackStrip(banner: banner, outcomes: store.lastUninstallOutcomes) {
+                SoftwareFeedbackStrip(
+                    banner: banner,
+                    outcomes: store.lastUninstallOutcomes,
+                    showPermissionActions: store.lastUninstallHadPermissionDenied,
+                    showFullDiskAccessAction: store.lastUninstallDeniedInsideContainers,
+                    isRetryingWithAdmin: store.isExecutingUninstall,
+                    onRetryWithAdmin: store.permissionDeniedRetryPlan != nil
+                        ? { store.retryPermissionDeniedWithAdministratorPrivileges() }
+                        : nil,
+                    onOpenAppManagement: { store.openAppManagementSettings() },
+                    onOpenFullDiskAccess: { store.openFullDiskAccessSettings() }
+                ) {
                     withAnimation(WorkbenchMotion.panelSpring(reduceMotion: motionDisabled)) {
                         store.softwareFeedback = nil
                     }

@@ -12,7 +12,7 @@ struct StorageDiskMapChartsView: View {
     let canNavigateUp: Bool
     let chartMode: DiskMapChartMode
     let focusedPath: String?
-    @Binding var hoveredID: String?
+    let hoverCoordinator: DiskMapHoverCoordinator
     let onFocusNode: (DiskNode) -> Void
     let onDrillDown: (DiskNode) -> Void
     let onNavigateUp: () -> Void
@@ -25,8 +25,9 @@ struct StorageDiskMapChartsView: View {
     @State private var hoveredOuterID: String?
 
     private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
+    private var hoveredID: String? { hoverCoordinator.chartPreviewID }
 
-    private var slices: [DiskMapSlice] {
+    private func buildCurrentSlices() -> [DiskMapSlice] {
         DiskMapLayoutEngine.buildSlices(
             for: parent,
             swatches: theme.sunburstSwatches,
@@ -37,7 +38,7 @@ struct StorageDiskMapChartsView: View {
 
     /// Maps an externally hovered row ID (even if it belongs to the tail "Other" bucket)
     /// to the corresponding inner slice ID so list ↔ Sunburst sync is 100% bidirectional.
-    private var resolvedHoveredSliceID: String? {
+    private func resolvedHoveredSliceID(in slices: [DiskMapSlice]) -> String? {
         guard let hoveredID else { return nil }
         if slices.contains(where: { $0.id == hoveredID }) {
             return hoveredID
@@ -48,8 +49,8 @@ struct StorageDiskMapChartsView: View {
         return nil
     }
 
-    private var activeSlice: DiskMapSlice? {
-        if let mapped = resolvedHoveredSliceID, let slice = slices.first(where: { $0.id == mapped }) {
+    private func activeSlice(in slices: [DiskMapSlice], resolvedHoverID: String?) -> DiskMapSlice? {
+        if let mapped = resolvedHoverID, let slice = slices.first(where: { $0.id == mapped }) {
             return slice
         }
         if let focusedPath {
@@ -68,9 +69,13 @@ struct StorageDiskMapChartsView: View {
     }
 
     var body: some View {
+        let slices = buildCurrentSlices()
+        let resolvedHoverID = resolvedHoveredSliceID(in: slices)
+        let currentActiveSlice = activeSlice(in: slices, resolvedHoverID: resolvedHoverID)
+
         PrismCard(padding: 16, cornerRadius: MeridianMetrics.cardRadius, fillHeight: true) {
             VStack(alignment: .leading, spacing: 10) {
-                stageHeader
+                stageHeader(activeSlice: currentActiveSlice)
 
                 if parent.isUnreadable {
                     WorkbenchEmptyState(
@@ -81,14 +86,18 @@ struct StorageDiskMapChartsView: View {
                 } else {
                     ZStack {
                         if chartMode == .sunburst {
-                            concentricSunburstStage
-                                .transition(
-                                    effectiveReduceMotion
-                                        ? .opacity
-                                        : .scale(scale: 0.97).combined(with: .opacity)
-                                )
+                            concentricSunburstStage(
+                                slices: slices,
+                                resolvedHoverID: resolvedHoverID,
+                                activeSlice: currentActiveSlice
+                            )
+                            .transition(
+                                effectiveReduceMotion
+                                    ? .opacity
+                                    : .scale(scale: 0.97).combined(with: .opacity)
+                            )
                         } else {
-                            treemapCanvas
+                            treemapCanvas(slices: slices)
                                 .transition(
                                     effectiveReduceMotion
                                         ? .opacity
@@ -105,16 +114,16 @@ struct StorageDiskMapChartsView: View {
             }
         }
         .onChange(of: parent.id) { _, _ in
-            hoveredID = nil
+            hoverCoordinator.reset()
             hoveredOuterID = nil
         }
         .onDisappear {
-            hoveredID = nil
+            hoverCoordinator.reset()
             hoveredOuterID = nil
         }
     }
 
-    private var stageHeader: some View {
+    private func stageHeader(activeSlice: DiskMapSlice?) -> some View {
         let subtitle: String = {
             guard let focus = activeSlice else { return " " }
             return chartMode == .sunburst
@@ -135,7 +144,7 @@ struct StorageDiskMapChartsView: View {
 
                 Text(subtitle)
                     .workbenchCaption(tint: theme.inkSecondary)
-                    .contentTransition(.numericText())
+                    .monospacedDigit()
                     .lineLimit(1)
                     .opacity(activeSlice == nil ? 0 : 1)
             }
@@ -155,7 +164,7 @@ struct StorageDiskMapChartsView: View {
         let isHoverPreview: Bool
     }
 
-    private func centerReadout(outerArcs: [DiskMapArcSegment]) -> CenterReadout {
+    private func centerReadout(slices: [DiskMapSlice], outerArcs: [DiskMapArcSegment]) -> CenterReadout {
         if let hoveredOuterID, let outer = outerArcs.first(where: { $0.id == hoveredOuterID }) {
             let pct = String(format: "%.1f%%", outer.fraction * 100)
             return CenterReadout(
@@ -197,15 +206,19 @@ struct StorageDiskMapChartsView: View {
         )
     }
 
-    private var concentricSunburstStage: some View {
+    private func concentricSunburstStage(
+        slices: [DiskMapSlice],
+        resolvedHoverID: String?,
+        activeSlice: DiskMapSlice?
+    ) -> some View {
         let innerArcs = DiskMapLayoutEngine.computeInnerRingArcs(slices: slices)
         let focusedArc = innerArcs.first(where: { $0.id == activeSlice?.id }) ?? innerArcs.first
         let focusedSwatch = activeSlice?.swatch ?? theme.sunburstSwatches[0]
         let outerArcs = focusedArc.map {
             DiskMapLayoutEngine.computeOuterRingArcs(for: $0, baseSwatch: focusedSwatch, cardRGB: theme.cardRGB, maxChildren: 5)
         } ?? []
-        let readout = centerReadout(outerArcs: outerArcs)
-        let hasInnerHover = resolvedHoveredSliceID != nil
+        let readout = centerReadout(slices: slices, outerArcs: outerArcs)
+        let hasInnerHover = resolvedHoverID != nil
         let hasOuterHover = hoveredOuterID != nil
 
         return VStack(spacing: 12) {
@@ -226,13 +239,15 @@ struct StorageDiskMapChartsView: View {
                 ForEach(innerArcs) { seg in
                     innerSectorView(
                         seg,
+                        resolvedHoverID: resolvedHoverID,
                         focusedArcID: focusedArc?.id,
                         hasInnerHover: hasInnerHover,
                         hasOuterHover: hasOuterHover
                     )
                 }
 
-                // Center Disc Readout + Tactile Up Button (fixed-height slots for 0.0pt shift)
+                // Center Disc Readout + Tactile Up Button (fixed-height slots for 0.0pt shift;
+                // no per-hover numericText glyph morphing so rapid sweeps stay locked at 120fps)
                 VStack(spacing: 2.5) {
                     Capsule()
                         .fill(readout.accentColor ?? .clear)
@@ -251,7 +266,6 @@ struct StorageDiskMapChartsView: View {
                         .font(.system(size: 19.5, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(theme.inkPrimary)
-                        .contentTransition(.numericText())
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .frame(height: 24)
@@ -260,7 +274,6 @@ struct StorageDiskMapChartsView: View {
                         .font(.system(size: 9.8, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(readout.isHoverPreview ? theme.primaryInk : theme.inkTertiary)
-                        .contentTransition(.numericText())
                         .lineLimit(1)
                         .frame(height: 14)
 
@@ -277,8 +290,6 @@ struct StorageDiskMapChartsView: View {
                     .padding(.top, 2)
                 }
                 .frame(maxWidth: 120)
-                .animation(WorkbenchMotion.dataMeter(reduceMotion: effectiveReduceMotion), value: readout.sizeText)
-                .animation(WorkbenchMotion.hover(entering: readout.isHoverPreview, reduceMotion: effectiveReduceMotion), value: readout.title)
             }
             .frame(width: 258, height: 258)
             .frame(maxWidth: .infinity)
@@ -301,11 +312,9 @@ struct StorageDiskMapChartsView: View {
                             .font(.system(size: 11, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(theme.inkPrimary)
-                            .contentTransition(.numericText())
                             .lineLimit(1)
                     }
                     .frame(height: 18)
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: effectiveReduceMotion), value: focus.id)
 
                     if !outerArcs.isEmpty {
                         VStack(spacing: 2) {
@@ -340,9 +349,7 @@ struct StorageDiskMapChartsView: View {
                                         isExternallyHovered: isSubHovered,
                                         cornerRadius: 6,
                                         onHoverChanged: { entering in
-                                            withAnimation(WorkbenchMotion.hover(entering: entering, reduceMotion: effectiveReduceMotion)) {
-                                                hoveredOuterID = entering ? sub.id : (hoveredOuterID == sub.id ? nil : hoveredOuterID)
-                                            }
+                                            hoveredOuterID = entering ? sub.id : (hoveredOuterID == sub.id ? nil : hoveredOuterID)
                                         }
                                     )
                                 }
@@ -363,6 +370,7 @@ struct StorageDiskMapChartsView: View {
 
     private func innerSectorView(
         _ seg: DiskMapArcSegment,
+        resolvedHoverID: String?,
         focusedArcID: String?,
         hasInnerHover: Bool,
         hasOuterHover: Bool
@@ -370,7 +378,7 @@ struct StorageDiskMapChartsView: View {
         let gap = 1.2 / 360.0 / 2.0
         let start = seg.startFrac + gap
         let end = max(start + 0.004, seg.endFrac - gap)
-        let isHovered = resolvedHoveredSliceID == seg.id
+        let isHovered = resolvedHoverID == seg.id
         let isSelected = seg.node?.path == focusedPath
         let isFocusedParent = focusedArcID == seg.id
         let isPopped = isHovered || isSelected
@@ -397,29 +405,27 @@ struct StorageDiskMapChartsView: View {
             return .clear
         }()
 
+        let sectorAnim: Animation? = effectiveReduceMotion ? nil : .easeOut(duration: 0.14)
+
         return ZStack {
             shape
                 .fill(seg.color)
                 .overlay(
                     shape.stroke(strokeColor, lineWidth: isHovered ? 1.35 : 1.0)
                 )
-                .shadow(
-                    color: isPopped ? seg.color.opacity(theme.isDark ? 0.35 : 0.24) : .clear,
-                    radius: isHovered ? 5 : 2.5,
-                    x: 0,
-                    y: 1
-                )
                 .opacity(opacity)
                 .offset(popOffset)
                 .allowsHitTesting(false)
-                .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: isPopped)
-                .animation(WorkbenchMotion.hover(entering: isHovered, reduceMotion: effectiveReduceMotion), value: opacity)
+                .animation(sectorAnim, value: isPopped)
+                .animation(sectorAnim, value: opacity)
 
             Color.clear
                 .contentShape(hitShape)
                 .onHover { entering in
-                    withAnimation(WorkbenchMotion.hover(entering: entering, reduceMotion: effectiveReduceMotion)) {
-                        hoveredID = entering ? seg.id : (hoveredID == seg.id ? nil : hoveredID)
+                    if entering {
+                        hoverCoordinator.setChartHover(seg.id)
+                    } else if hoverCoordinator.chartHoveredID == seg.id {
+                        hoverCoordinator.setChartHover(nil)
                     }
                 }
                 .onTapGesture(count: 1) {
@@ -463,30 +469,24 @@ struct StorageDiskMapChartsView: View {
             return .clear
         }()
 
+        let sectorAnim: Animation? = effectiveReduceMotion ? nil : .easeOut(duration: 0.14)
+
         return ZStack {
             shape
                 .fill(seg.color)
                 .overlay(
                     shape.stroke(strokeColor, lineWidth: isHovered ? 1.25 : 0.9)
                 )
-                .shadow(
-                    color: isHovered ? seg.color.opacity(theme.isDark ? 0.32 : 0.22) : .clear,
-                    radius: 4.5,
-                    x: 0,
-                    y: 1
-                )
                 .opacity(opacity)
                 .offset(popOffset)
                 .allowsHitTesting(false)
-                .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: isPopped)
-                .animation(WorkbenchMotion.hover(entering: isHovered, reduceMotion: effectiveReduceMotion), value: opacity)
+                .animation(sectorAnim, value: isPopped)
+                .animation(sectorAnim, value: opacity)
 
             Color.clear
                 .contentShape(hitShape)
                 .onHover { entering in
-                    withAnimation(WorkbenchMotion.hover(entering: entering, reduceMotion: effectiveReduceMotion)) {
-                        hoveredOuterID = entering ? seg.id : (hoveredOuterID == seg.id ? nil : hoveredOuterID)
-                    }
+                    hoveredOuterID = entering ? seg.id : (hoveredOuterID == seg.id ? nil : hoveredOuterID)
                 }
                 .onTapGesture(count: 1) {
                     if let node = seg.node {
@@ -506,7 +506,7 @@ struct StorageDiskMapChartsView: View {
 
     // MARK: - Squarified Superellipse Treemap (Spec §2.3 Stage 3)
 
-    private var treemapCanvas: some View {
+    private func treemapCanvas(slices: [DiskMapSlice]) -> some View {
         GeometryReader { geo in
             let tiles = DiskMapLayoutEngine.computeTreemap(slices: slices, in: CGRect(origin: .zero, size: geo.size))
             let hasHover = hoveredID != nil && tiles.contains(where: { $0.slice.id == hoveredID })
@@ -595,8 +595,10 @@ struct StorageDiskMapChartsView: View {
             }
         }
         .onHover { hovering in
-            withAnimation(WorkbenchMotion.hover(entering: hovering, reduceMotion: effectiveReduceMotion)) {
-                hoveredID = hovering ? tile.slice.id : (hoveredID == tile.slice.id ? nil : hoveredID)
+            if hovering {
+                hoverCoordinator.setChartHover(tile.slice.id)
+            } else if hoverCoordinator.chartHoveredID == tile.slice.id {
+                hoverCoordinator.setChartHover(nil)
             }
         }
         .onTapGesture(count: 1) {

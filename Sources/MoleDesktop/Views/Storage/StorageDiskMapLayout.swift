@@ -1,5 +1,204 @@
+import AppKit
+import Observation
 import SwiftUI
 import MoleDesktopCore
+
+/// Window-local coordinator isolating Disk Map hover & scroll-suppression state from `AnalyzeView`.
+/// - Direct Sunburst/Treemap hover updates immediately (0ms latency) and highlights the matching list row.
+/// - List row hover is suppressed during active `NSScrollView` live scrolling and coalesced (~70ms)
+///   when sweeping across rows so the Sunburst never stutters or churns numbers while scrolling.
+@Observable
+@MainActor
+final class DiskMapHoverCoordinator {
+    /// Set ONLY when hovering directly on a Sunburst slice or Treemap tile (drives list row highlight).
+    var chartHoveredID: String?
+    /// Coalesced target ID rendered by the Sunburst/Treemap preview.
+    var chartPreviewID: String?
+
+    @ObservationIgnored private var rawListHoveredID: String?
+    @ObservationIgnored private var isListScrolling = false
+    @ObservationIgnored private var listDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var scrollSettleTask: Task<Void, Never>?
+
+    let enterDebounceNanoseconds: UInt64
+    let exitDebounceNanoseconds: UInt64
+    let scrollSettleNanoseconds: UInt64
+
+    init(
+        enterDebounceMs: UInt64 = 70,
+        exitDebounceMs: UInt64 = 45,
+        scrollSettleMs: UInt64 = 110
+    ) {
+        self.enterDebounceNanoseconds = enterDebounceMs * 1_000_000
+        self.exitDebounceNanoseconds = exitDebounceMs * 1_000_000
+        self.scrollSettleNanoseconds = scrollSettleMs * 1_000_000
+    }
+
+    deinit {
+        listDebounceTask?.cancel()
+        scrollSettleTask?.cancel()
+    }
+
+    func setChartHover(_ id: String?) {
+        listDebounceTask?.cancel()
+        listDebounceTask = nil
+        if chartHoveredID != id {
+            chartHoveredID = id
+        }
+        let target = id ?? (isListScrolling ? nil : rawListHoveredID)
+        if chartPreviewID != target {
+            chartPreviewID = target
+        }
+    }
+
+    func setListHover(_ id: String?) {
+        rawListHoveredID = id
+        guard chartHoveredID == nil else { return }
+
+        listDebounceTask?.cancel()
+        listDebounceTask = nil
+
+        guard !isListScrolling else {
+            return
+        }
+
+        let delay = (id != nil) ? enterDebounceNanoseconds : exitDebounceNanoseconds
+        let candidate = id
+        listDebounceTask = Task { @MainActor [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
+            guard !Task.isCancelled, let self else { return }
+            guard !self.isListScrolling, self.chartHoveredID == nil, self.rawListHoveredID == candidate else { return }
+            if self.chartPreviewID != candidate {
+                self.chartPreviewID = candidate
+            }
+        }
+    }
+
+    func clearListHover(ifMatching id: String) {
+        guard rawListHoveredID == id || (rawListHoveredID == nil && chartPreviewID == id) else { return }
+        setListHover(nil)
+    }
+
+    func setListScrolling(_ scrolling: Bool) {
+        if scrolling {
+            scrollSettleTask?.cancel()
+            scrollSettleTask = nil
+            listDebounceTask?.cancel()
+            listDebounceTask = nil
+            isListScrolling = true
+            rawListHoveredID = nil
+            if chartHoveredID == nil && chartPreviewID != nil {
+                chartPreviewID = nil
+            }
+        } else {
+            scrollSettleTask?.cancel()
+            let settleDelay = scrollSettleNanoseconds
+            scrollSettleTask = Task { @MainActor [weak self] in
+                if settleDelay > 0 {
+                    try? await Task.sleep(nanoseconds: settleDelay)
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.isListScrolling = false
+                if self.chartHoveredID == nil, let pending = self.rawListHoveredID, self.chartPreviewID != pending {
+                    self.chartPreviewID = pending
+                }
+            }
+        }
+    }
+
+    func reset() {
+        listDebounceTask?.cancel()
+        listDebounceTask = nil
+        scrollSettleTask?.cancel()
+        scrollSettleTask = nil
+        rawListHoveredID = nil
+        isListScrolling = false
+        if chartHoveredID != nil { chartHoveredID = nil }
+        if chartPreviewID != nil { chartPreviewID = nil }
+    }
+}
+
+/// Zero-hit-test AppKit bridge that observes enclosing `NSScrollView` live scroll start/end
+/// so list scroll momentum smoothly pauses transient hover-preview updates on the Sunburst.
+struct DiskMapScrollActivityObserver: NSViewRepresentable {
+    let onScrollingChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ObserverNSView {
+        ObserverNSView(onScrollingChanged: onScrollingChanged)
+    }
+
+    func updateNSView(_ nsView: ObserverNSView, context: Context) {
+        nsView.onScrollingChanged = onScrollingChanged
+        nsView.attachIfNeeded()
+    }
+
+    static func dismantleNSView(_ nsView: ObserverNSView, coordinator: ()) {
+        nsView.detach()
+    }
+
+    final class ObserverNSView: NSView {
+        var onScrollingChanged: ((Bool) -> Void)?
+        private weak var observedScrollView: NSScrollView?
+        private var observers: [NSObjectProtocol] = []
+
+        init(onScrollingChanged: @escaping (Bool) -> Void) {
+            self.onScrollingChanged = onScrollingChanged
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override var isOpaque: Bool { false }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            let currentScrollView = enclosingScrollView
+            guard currentScrollView !== observedScrollView else { return }
+            detach()
+            guard let scrollView = currentScrollView else { return }
+            observedScrollView = scrollView
+            let center = NotificationCenter.default
+            let startObs = center.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                self?.onScrollingChanged?(true)
+            }
+            let endObs = center.addObserver(
+                forName: NSScrollView.didEndLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                self?.onScrollingChanged?(false)
+            }
+            observers = [startObs, endObs]
+        }
+
+        func detach() {
+            let center = NotificationCenter.default
+            for obs in observers {
+                center.removeObserver(obs)
+            }
+            observers.removeAll()
+            observedScrollView = nil
+        }
+
+        deinit {
+            detach()
+        }
+    }
+}
 
 enum DiskMapChartMode: String, CaseIterable, Identifiable {
     case sunburst
