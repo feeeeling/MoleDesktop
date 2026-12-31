@@ -14,13 +14,27 @@ public enum MoleOutputParser {
 
     // MARK: - mo --version
 
-    public static func parseVersionOutput(_ raw: String, cliPath: String?) -> MoleEnvironmentInfo {
+    public static func parseVersionOutput(
+        _ raw: String,
+        cliPath: String?,
+        engineSource: MoleEngineSource? = nil
+    ) -> MoleEnvironmentInfo {
         let cleaned = stripANSI(raw)
+        let resolvedSource: MoleEngineSource
+        if let engineSource {
+            resolvedSource = engineSource
+        } else if let cliPath {
+            resolvedSource = .system(path: cliPath)
+        } else {
+            resolvedSource = .unavailable
+        }
+
         var info = MoleEnvironmentInfo(
             cliPath: cliPath,
             version: "Unknown",
             isAvailable: cliPath != nil,
-            rawVersionOutput: cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawVersionOutput: cleaned.trimmingCharacters(in: .whitespacesAndNewlines),
+            engineSource: resolvedSource
         )
 
         for line in cleaned.components(separatedBy: .newlines) {
@@ -36,6 +50,9 @@ public enum MoleOutputParser {
             } else if trimmed.hasPrefix("Install:") {
                 info.installMethod = trimmed.replacingOccurrences(of: "Install:", with: "").trimmingCharacters(in: .whitespaces)
             }
+        }
+        if resolvedSource.isBundled {
+            info.installMethod = "Bundled"
         }
         return info
     }

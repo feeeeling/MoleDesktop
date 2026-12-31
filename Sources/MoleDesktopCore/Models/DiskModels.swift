@@ -175,6 +175,7 @@ public struct MoleEnvironmentInfo: Sendable, Equatable {
     public var installMethod: String
     public var isAvailable: Bool
     public var rawVersionOutput: String
+    public var engineSource: MoleEngineSource
 
     public init(
         cliPath: String? = nil,
@@ -184,7 +185,8 @@ public struct MoleEnvironmentInfo: Sendable, Equatable {
         sipStatus: String = "Unknown",
         installMethod: String = "Unknown",
         isAvailable: Bool = false,
-        rawVersionOutput: String = ""
+        rawVersionOutput: String = "",
+        engineSource: MoleEngineSource = .unavailable
     ) {
         self.cliPath = cliPath
         self.version = version
@@ -194,6 +196,7 @@ public struct MoleEnvironmentInfo: Sendable, Equatable {
         self.installMethod = installMethod
         self.isAvailable = isAvailable
         self.rawVersionOutput = rawVersionOutput
+        self.engineSource = engineSource
     }
 }
 

@@ -3,21 +3,16 @@ import ApplicationServices
 import CoreGraphics
 import QuartzCore
 import SwiftUI
+import MoleDesktopCore
 
 /// Multi-display black overlay for wiping screen/keyboard safely (`R3-13`).
-/// Hardened safety guarantees:
-/// - Separates display blackout from input interception capability.
-/// - When Accessibility is granted, installs a session-level `CGEventTap` + local monitor for full input guard.
-/// - Handles tap creation failure, `tapDisabledByTimeout` / `tapDisabledByUserInput`, window focus loss
-///   (`didResignActiveNotification`), and runtime permission revocation by immediately restoring the cursor
-///   (`NSCursor.unhide()`) and dropping into honest window-layer degraded mode with a clickable Exit button.
-/// - Unified 1.5s Esc hold unlock + unconditional `⌘Q` & `⌃⌥Esc` emergency exits.
-/// - Honors `NSWorkspace.shared.accessibilityDisplayShouldReduceMotion` for overlay transitions.
+/// Triple escape hatch preserved: Hold Esc 1.5s, `⌘Q`, `⌃⌥Esc`, plus clickable Exit in degraded mode.
 @MainActor
 final class CleanScreenController {
     static let holdDuration: TimeInterval = 1.5
 
     private var windowsByScreenID: [CGDirectDisplayID: CleanOverlayWindow] = [:]
+    private var fadingOutWindows: [CleanOverlayWindow] = []
     private var eventMonitor: Any?
     private var eventTap: CFMachPort?
     private var eventTapRunLoopSource: CFRunLoopSource?
@@ -30,21 +25,24 @@ final class CleanScreenController {
     private var isEscDown = false
     private var didHideCursor = false
     private var isDegradedMode = false
+    private var activeLanguage: ResolvedLanguage = .en
     private let hudModel = CleanScreenHUDModel()
     private var onExitCallback: (() -> Void)?
 
     var isActive: Bool { !windowsByScreenID.isEmpty }
 
     deinit {
-        // Best-effort cleanup if controller is released unexpectedly.
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
     }
 
-    func activate(onExit: @escaping () -> Void) {
+    func activate(language: ResolvedLanguage = .en, onExit: @escaping () -> Void) {
         guard !isActive else { return }
+        finishPendingFadeOutImmediately()
+        activeLanguage = language
         onExitCallback = onExit
+        hudModel.language = language
         hudModel.holdProgress = 0
         hudModel.isHoldingEsc = false
 
@@ -52,8 +50,12 @@ final class CleanScreenController {
         isDegradedMode = !hasAccessibility
         hudModel.isDegradedMode = isDegradedMode
         hudModel.statusDetail = hasAccessibility
-            ? "Full session input guard active while overlay is focused."
-            : "Window-layer guard only: Accessibility permission is not granted, so system shortcuts and pointer remain active."
+            ? (language == .zhHans
+               ? "已开启全会话输入保护，擦拭时不会误触任何快捷键或窗口。"
+               : "Full session input guard active while overlay is focused.")
+            : (language == .zhHans
+               ? "当前为窗口级护栏模式：未授予辅助功能权限，系统快捷键与指针仍可用。"
+               : "Window-layer guard only: Accessibility permission is not granted, so system shortcuts and pointer remain active.")
 
         syncWindowsToCurrentScreens(animateIn: true)
         installObservers()
@@ -64,29 +66,68 @@ final class CleanScreenController {
         }
     }
 
-    func deactivate() {
+    func deactivate(immediate: Bool = false) {
         guard isActive || eventMonitor != nil || eventTap != nil || screenObserver != nil || resignActiveObserver != nil else {
             unhideCursorIfNeeded()
             return
         }
 
+        // Release all input guards, observers, and cursor synchronously at t=0ms
+        // so escape hatches are never delayed or weakened by visual fade-out.
         stopEscHold()
         removeObservers()
-
-        for window in windowsByScreenID.values {
-            window.orderOut(nil)
-            window.close()
-        }
-        windowsByScreenID.removeAll()
-
         unhideCursorIfNeeded()
+
+        let outgoingWindows = Array(windowsByScreenID.values)
+        windowsByScreenID.removeAll()
+        for window in outgoingWindows {
+            window.onKeyEvent = nil
+            window.ignoresMouseEvents = true
+        }
 
         let callback = onExitCallback
         onExitCallback = nil
         callback?()
+
+        guard !outgoingWindows.isEmpty else { return }
+
+        let shouldAnimateOut = !immediate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shouldAnimateOut {
+            finishPendingFadeOutImmediately()
+            fadingOutWindows = outgoingWindows
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                for window in outgoingWindows {
+                    window.animator().alphaValue = 0.0
+                }
+            }, completionHandler: { [weak self] in
+                Task { @MainActor in
+                    for window in outgoingWindows {
+                        window.orderOut(nil)
+                        window.close()
+                    }
+                    self?.fadingOutWindows.removeAll { w in
+                        outgoingWindows.contains { $0 === w }
+                    }
+                }
+            })
+        } else {
+            for window in outgoingWindows {
+                window.orderOut(nil)
+                window.close()
+            }
+        }
     }
 
-    // MARK: - Balanced Cursor Management
+    private func finishPendingFadeOutImmediately() {
+        guard !fadingOutWindows.isEmpty else { return }
+        for window in fadingOutWindows {
+            window.orderOut(nil)
+            window.close()
+        }
+        fadingOutWindows.removeAll()
+    }
 
     private func hideCursorIfNeeded() {
         guard !didHideCursor else { return }
@@ -100,8 +141,6 @@ final class CleanScreenController {
         didHideCursor = false
     }
 
-    // MARK: - Safe Fallback to Degraded Mode
-
     fileprivate func enterDegradedMode(reason: String) {
         guard isActive else { return }
         teardownEventTap()
@@ -113,8 +152,6 @@ final class CleanScreenController {
             window.level = .floating
         }
     }
-
-    // MARK: - Multi-Display Hot-Plug Synchronization
 
     private func syncWindowsToCurrentScreens(animateIn: Bool) {
         let screens = NSScreen.screens
@@ -166,8 +203,8 @@ final class CleanScreenController {
 
         if shouldAnimate {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 for window in self.windowsByScreenID.values {
                     window.animator().alphaValue = 1.0
                 }
@@ -199,8 +236,6 @@ final class CleanScreenController {
         return window
     }
 
-    // MARK: - Observers, Session Event Tap & Recovery
-
     private func installObservers() {
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -218,7 +253,7 @@ final class CleanScreenController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.deactivate() }
+            Task { @MainActor in self?.deactivate(immediate: true) }
         }
 
         resignActiveObserver = NotificationCenter.default.addObserver(
@@ -228,10 +263,10 @@ final class CleanScreenController {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isActive else { return }
-                // Never leave cursor hidden or full input guard stuck if another app takes focus.
-                self.enterDegradedMode(
-                    reason: "Window focus changed: switched to window-layer mode with pointer restored so you cannot be trapped."
-                )
+                let msg = self.activeLanguage == .zhHans
+                    ? "窗口焦点已切换：已恢复鼠标指针并降级为可点击退出模式。"
+                    : "Window focus changed: switched to window-layer mode with pointer restored."
+                self.enterDegradedMode(reason: msg)
             }
         }
 
@@ -251,17 +286,19 @@ final class CleanScreenController {
         }
 
         if eventMonitor == nil {
-            enterDegradedMode(
-                reason: "Input monitor could not be attached: running in safe clickable-exit window mode."
-            )
+            let msg = activeLanguage == .zhHans
+                ? "未能挂载输入监听：已自动切换为安全可点击退出模式。"
+                : "Input monitor could not be attached: running in safe clickable-exit window mode."
+            enterDegradedMode(reason: msg)
             return
         }
 
         if !isDegradedMode {
             if !installSessionEventTap() {
-                enterDegradedMode(
-                    reason: "Session event tap unavailable: switched to window-layer guard with pointer visible and clickable exit."
-                )
+                let msg = activeLanguage == .zhHans
+                    ? "会话级输入拦截不可用：已切换为窗口级护栏并显示指针与退出按钮。"
+                    : "Session event tap unavailable: switched to window-layer guard with clickable exit."
+                enterDegradedMode(reason: msg)
             } else {
                 startTrustMonitor()
             }
@@ -322,15 +359,17 @@ final class CleanScreenController {
             Task { @MainActor in
                 guard let self, self.isActive, !self.isDegradedMode else { return }
                 if !AXIsProcessTrusted() {
-                    self.enterDegradedMode(
-                        reason: "Accessibility permission was revoked: pointer restored and switched to clickable window-layer mode."
-                    )
+                    let msg = self.activeLanguage == .zhHans
+                        ? "辅助功能权限已撤销：已恢复指针并切换为可点击退出模式。"
+                        : "Accessibility permission revoked: switched to clickable window-layer mode."
+                    self.enterDegradedMode(reason: msg)
                 } else if let tap = self.eventTap, !CGEvent.tapIsEnabled(tap: tap) {
                     CGEvent.tapEnable(tap: tap, enable: true)
                     if !CGEvent.tapIsEnabled(tap: tap) {
-                        self.enterDegradedMode(
-                            reason: "Input guard was disabled by macOS: pointer restored and switched to clickable exit mode."
-                        )
+                        let msg = self.activeLanguage == .zhHans
+                            ? "系统暂停了输入保护：已恢复指针并切换为可点击退出模式。"
+                            : "Input guard was disabled by macOS: switched to clickable exit mode."
+                        self.enterDegradedMode(reason: msg)
                     }
                 }
             }
@@ -344,9 +383,10 @@ final class CleanScreenController {
                 if let tap = self.eventTap {
                     CGEvent.tapEnable(tap: tap, enable: true)
                     if !CGEvent.tapIsEnabled(tap: tap) {
-                        self.enterDegradedMode(
-                            reason: "Input guard timed out: pointer restored and switched to clickable exit mode."
-                        )
+                        let msg = self.activeLanguage == .zhHans
+                            ? "输入保护超时：已恢复指针并切换为可点击退出模式。"
+                            : "Input guard timed out: switched to clickable exit mode."
+                        self.enterDegradedMode(reason: msg)
                     }
                 }
             }
@@ -357,7 +397,6 @@ final class CleanScreenController {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
 
-            // Emergency Cmd+Q (keyCode 12 = Q) or Ctrl+Option+Esc (keyCode 53)
             if type == .keyDown {
                 if flags.contains(.maskCommand) && keyCode == 12 {
                     Task { @MainActor [weak self] in self?.deactivate() }
@@ -382,7 +421,6 @@ final class CleanScreenController {
             return nil
         }
 
-        // Swallow pointer/scroll events while full session tap is active
         return nil
     }
 
@@ -459,7 +497,7 @@ final class CleanScreenController {
     private func startHoldTimer() {
         holdTimer?.invalidate()
         let duration = Self.holdDuration
-        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+        holdTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let start = self.escHoldStart, self.isEscDown else { return }
                 let progress = min(1.0, Date().timeIntervalSince(start) / duration)
@@ -509,6 +547,7 @@ private final class CleanOverlayWindow: NSWindow {
 @Observable
 @MainActor
 private final class CleanScreenHUDModel {
+    var language: ResolvedLanguage = .en
     var holdProgress: Double = 0
     var isHoldingEsc: Bool = false
     var isDegradedMode: Bool = false
@@ -517,26 +556,34 @@ private final class CleanScreenHUDModel {
 
 private struct CleanScreenOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+    @State private var hasAppeared = false
+
     let model: CleanScreenHUDModel
     let showHint: Bool
     let holdDuration: TimeInterval
     let onExplicitExit: () -> Void
 
+    private var suppressMotion: Bool { reduceMotion || isOffscreenCapture }
+
     var body: some View {
+        let settled = hasAppeared || suppressMotion
         ZStack {
             Color.black.ignoresSafeArea()
             if showHint {
                 VStack(spacing: 14) {
                     progressBadge
 
-                    VStack(spacing: 4) {
-                        Text(model.isHoldingEsc ? "Keep Holding Esc…" : "Clean Screen Active")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(model.isHoldingEsc ? 0.90 : 0.72))
-                        Text(String(format: "Hold Esc for %.1fs · Instant exit: ⌘Q or ⌃⌥Esc", holdDuration))
+                    VStack(spacing: 5) {
+                        Text(model.isHoldingEsc
+                             ? L10n.cleanScreenHolding(model.language)
+                             : L10n.cleanScreenTitle(model.language))
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(model.isHoldingEsc ? 0.94 : 0.78))
+                        Text(L10n.cleanScreenHint(seconds: holdDuration, model.language))
                             .font(.system(size: 11.5))
                             .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.54))
+                            .foregroundStyle(Color.white.opacity(0.58))
                     }
 
                     if !model.statusDetail.isEmpty {
@@ -544,53 +591,73 @@ private struct CleanScreenOverlayView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(Color.white.opacity(0.62))
                             .multilineTextAlignment(.center)
-                            .frame(maxWidth: 340)
+                            .frame(maxWidth: 360)
                     }
 
                     if model.isDegradedMode {
                         Button(action: onExplicitExit) {
-                            Label("Exit Clean Screen", systemImage: "xmark.circle.fill")
+                            Label(L10n.cleanScreenExitButton(model.language), systemImage: "xmark.circle.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.black)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(Color.white.opacity(0.92), in: Capsule(style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CleanScreenExitButtonStyle())
                         .padding(.top, 2)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(model.isHoldingEsc ? 0.09 : 0.06))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.white.opacity(model.isHoldingEsc ? 0.10 : 0.06))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(model.isHoldingEsc ? 0.24 : 0.14), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.white.opacity(model.isHoldingEsc ? 0.28 : 0.14), lineWidth: 1)
                 )
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: model.isHoldingEsc)
+                .scaleEffect(settled ? 1.0 : 0.97)
+                .opacity(settled ? 1.0 : 0.0)
+                .animation(suppressMotion ? nil : .easeOut(duration: 0.14), value: model.isHoldingEsc)
+                .onAppear {
+                    if suppressMotion {
+                        hasAppeared = true
+                    } else if !hasAppeared {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            hasAppeared = true
+                        }
+                    }
+                }
             }
         }
     }
 
     @ViewBuilder
     private var progressBadge: some View {
+        let trimAnimation: Animation? = suppressMotion
+            ? nil
+            : (model.isHoldingEsc ? .linear(duration: 1.0 / 60.0) : .easeOut(duration: 0.18))
+
         ZStack {
+            if model.isHoldingEsc && !suppressMotion {
+                Circle()
+                    .stroke(Color.white.opacity(0.14), lineWidth: 6)
+                    .frame(width: 48, height: 48)
+                    .transition(.opacity)
+            }
+
             Circle()
                 .stroke(Color.white.opacity(model.isHoldingEsc ? 0.28 : 0.16), lineWidth: 2)
                 .frame(width: 48, height: 48)
-            if !reduceMotion {
+
+            if !suppressMotion {
                 Circle()
                     .trim(from: 0, to: CGFloat(model.holdProgress))
-                    .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(Color.white.opacity(0.95), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: 48, height: 48)
+                    .animation(trimAnimation, value: model.holdProgress)
             }
 
             if model.isHoldingEsc {
-                if reduceMotion {
+                if suppressMotion {
                     Text("\(Int((model.holdProgress * 100).rounded()))%")
                         .font(.system(size: 11.5, weight: .semibold))
                         .monospacedDigit()
@@ -600,13 +667,53 @@ private struct CleanScreenOverlayView: View {
                     Text(String(format: "%.1fs", remaining))
                         .font(.system(size: 11.5, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Color.white.opacity(0.92))
+                        .foregroundStyle(Color.white.opacity(0.94))
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.linear(duration: 0.08), value: Int((remaining * 10).rounded()))
                 }
             } else {
                 Image(systemName: "sparkles")
                     .font(.system(size: 16, weight: .light))
-                    .foregroundStyle(Color.white.opacity(0.68))
+                    .foregroundStyle(Color.white.opacity(0.72))
             }
+        }
+        .scaleEffect(model.isHoldingEsc && !suppressMotion ? 1.04 : 1.0)
+        .animation(WorkbenchMotion.press(reduceMotion: suppressMotion), value: model.isHoldingEsc)
+    }
+}
+
+private struct CleanScreenExitButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration)
+    }
+
+    private struct BodyView: View {
+        let configuration: Configuration
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+        @State private var isHovered = false
+
+        var body: some View {
+            let suppressMotion = reduceMotion || isOffscreenCapture
+            let pressed = configuration.isPressed
+            let shape = Capsule(style: .continuous)
+
+            configuration.label
+                .foregroundStyle(Color.black)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6.5)
+                .background(
+                    Color.white.opacity(pressed ? 0.80 : (isHovered ? 1.0 : 0.92)),
+                    in: shape
+                )
+                .contentShape(shape)
+                .scaleEffect(pressed && !suppressMotion ? 0.97 : 1.0)
+                .animation(WorkbenchMotion.press(reduceMotion: suppressMotion), value: pressed)
+                .animation(WorkbenchMotion.hover(entering: isHovered, reduceMotion: suppressMotion), value: isHovered)
+                .onHover { entering in
+                    isHovered = entering
+                }
         }
     }
 }

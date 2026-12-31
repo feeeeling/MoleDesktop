@@ -235,8 +235,21 @@ final class StorageWorkbenchStore {
     var currentAnalyzeNode: DiskNode? { analyzeBreadcrumbs.last ?? analyzeRootNode }
 
     var focusedDiskNode: DiskNode? {
-        guard let target = focusedDiskNodePath else { return currentAnalyzeNode }
-        return currentAnalyzeNode?.children.first(where: { $0.path == target }) ?? currentAnalyzeNode
+        guard let current = currentAnalyzeNode else { return nil }
+        guard let target = focusedDiskNodePath else { return current }
+        return findNode(atPath: target, in: current) ?? current
+    }
+
+    private func findNode(atPath target: String, in root: DiskNode) -> DiskNode? {
+        if root.path == target { return root }
+        for child in root.children {
+            if child.path == target { return child }
+            let prefix = child.path.hasSuffix("/") ? child.path : child.path + "/"
+            if target.hasPrefix(prefix), let nested = findNode(atPath: target, in: child) {
+                return nested
+            }
+        }
+        return nil
     }
 
     var focusedDiskGuidance: ProtectedPathGuidance? { focusedDiskNode.map { protectionGuidance(for: $0.path) } }
@@ -303,6 +316,12 @@ final class StorageWorkbenchStore {
             result.categories[idx].files[fIdx].isSelected = selected
             if selected { selectedEntryPaths.insert(path) } else { selectedEntryPaths.remove(path) }
         }
+        if let focusedPath = focusedEntryPath,
+           !result.categories[idx].files.contains(where: { $0.path == focusedPath })
+        {
+            focusedEntryPath = nil
+        }
+        focusedCategoryID = categoryID
         cleanResult = result
     }
 

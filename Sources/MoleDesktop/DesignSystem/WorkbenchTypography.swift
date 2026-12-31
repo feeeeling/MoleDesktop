@@ -1,4 +1,5 @@
 import SwiftUI
+import MoleDesktopCore
 
 /// Metric scale levels for monospaced tabular numeric readouts.
 public enum WorkbenchMetricScale: Sendable {
@@ -10,85 +11,109 @@ public enum WorkbenchMetricScale: Sendable {
     var fontSize: CGFloat {
         switch self {
         case .hero: return 24
-        case .section: return 16
-        case .compact: return 13
+        case .section: return 15.5
+        case .compact: return 12.5
         case .micro: return 11
         }
     }
 
     var weight: Font.Weight {
         switch self {
-        case .hero, .section: return .semibold
-        case .compact, .micro: return .medium
+        case .hero: return .bold
+        case .section: return .semibold
+        case .compact, .micro: return .semibold
+        }
+    }
+
+    var design: Font.Design {
+        switch self {
+        case .hero, .section: return .rounded
+        case .compact, .micro: return .default
         }
     }
 }
 
 private struct WorkbenchTitleModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 16, weight: .bold))
             .tracking(-0.2)
-            .foregroundStyle(WorkbenchPalette.ink)
+            .foregroundStyle(theme.inkPrimary)
             .monospacedDigit()
     }
 }
 
 private struct WorkbenchSectionModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     func body(content: Content) -> some View {
         content
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(WorkbenchPalette.ink)
+            .foregroundStyle(theme.inkPrimary)
             .monospacedDigit()
     }
 }
 
 private struct WorkbenchBodyModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     let weight: Font.Weight
-    let tint: Color
+    let tint: Color?
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 13, weight: weight))
-            .foregroundStyle(tint)
+            .font(.system(size: 12.5, weight: weight))
+            .foregroundStyle(tint ?? theme.inkPrimary)
             .monospacedDigit()
     }
 }
 
 private struct WorkbenchMonoMetricModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     let scale: WorkbenchMetricScale
-    let tint: Color
+    let tint: Color?
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: scale.fontSize, weight: scale.weight))
+            .font(.system(size: scale.fontSize, weight: scale.weight, design: scale.design))
             .monospacedDigit()
-            .foregroundStyle(tint)
+            .foregroundStyle(tint ?? theme.inkPrimary)
     }
 }
 
 private struct WorkbenchPathModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     let lineLimit: Int?
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 12, weight: .regular))
+            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
             .monospacedDigit()
-            .foregroundStyle(WorkbenchPalette.muted)
+            .foregroundStyle(theme.inkTertiary)
             .truncationMode(.middle)
             .lineLimit(lineLimit)
     }
 }
 
 private struct WorkbenchCaptionModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
     let weight: Font.Weight
-    let tint: Color
+    let tint: Color?
 
     func body(content: Content) -> some View {
         content
             .font(.system(size: 11, weight: weight))
             .monospacedDigit()
-            .foregroundStyle(tint)
+            .foregroundStyle(tint ?? theme.inkTertiary)
+    }
+}
+
+private struct WorkbenchDiagnosticCodeModifier: ViewModifier {
+    @Environment(\.meridianTheme) private var theme
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 11, weight: .regular, design: .monospaced))
+            .foregroundStyle(theme.inkSecondary)
+            .textSelection(.enabled)
     }
 }
 
@@ -101,11 +126,11 @@ public extension View {
         modifier(WorkbenchSectionModifier())
     }
 
-    func workbenchBody(weight: Font.Weight = .regular, tint: Color = WorkbenchPalette.ink) -> some View {
+    func workbenchBody(weight: Font.Weight = .regular, tint: Color? = nil) -> some View {
         modifier(WorkbenchBodyModifier(weight: weight, tint: tint))
     }
 
-    func workbenchMonoMetric(_ scale: WorkbenchMetricScale = .compact, tint: Color = WorkbenchPalette.ink) -> some View {
+    func workbenchMonoMetric(_ scale: WorkbenchMetricScale = .compact, tint: Color? = nil) -> some View {
         modifier(WorkbenchMonoMetricModifier(scale: scale, tint: tint))
     }
 
@@ -113,28 +138,11 @@ public extension View {
         modifier(WorkbenchPathModifier(lineLimit: lineLimit))
     }
 
-    func workbenchCaption(weight: Font.Weight = .regular, tint: Color = WorkbenchPalette.muted) -> some View {
+    func workbenchCaption(weight: Font.Weight = .regular, tint: Color? = nil) -> some View {
         modifier(WorkbenchCaptionModifier(weight: weight, tint: tint))
     }
 
-    /// Monospaced diagnostic text restricted to collapsed Engine Diagnostics disclosures.
     func workbenchDiagnosticCode() -> some View {
-        self
-            .font(.system(size: 11, weight: .regular, design: .monospaced))
-            .foregroundStyle(WorkbenchPalette.secondary)
-            .textSelection(.enabled)
+        modifier(WorkbenchDiagnosticCodeModifier())
     }
-}
-
-#Preview("Workbench Typography") {
-    VStack(alignment: .leading, spacing: 8) {
-        Text("Macintosh HD").workbenchTitle()
-        Text("Reclaimable Caches").workbenchSection()
-        Text("14.80 GB").workbenchMonoMetric(.hero, tint: WorkbenchPalette.accentText)
-        Text("~/Library/Caches/com.spotify.client").workbenchPath()
-        Text("6 categories · 1,840 items").workbenchCaption()
-    }
-    .padding(16)
-    .frame(width: 320, alignment: .leading)
-    .background(WorkbenchPalette.canvas)
 }

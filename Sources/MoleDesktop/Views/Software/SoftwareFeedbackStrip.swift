@@ -1,22 +1,38 @@
 import SwiftUI
 import MoleDesktopCore
 
-/// Non-silent feedback banner + capped-height scrollable `SafeTrashOutcome` & full failure-reason audit (`R3-08`, `R3-14`).
+/// Non-silent feedback banner + scrollable outcomes audit for Software & Uninstall operations.
 struct SoftwareFeedbackStrip: View {
     let banner: WorkbenchFeedbackBanner
     let outcomes: [SafeTrashOutcome]
     let onDismiss: () -> Void
 
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var showOutcomesAudit = false
+
+    private var motionDisabled: Bool { reduceMotion || isOffscreenCapture }
 
     private var hasExpandableItems: Bool {
         !outcomes.isEmpty || banner.details.count > 1
     }
 
+    private var statusTone: WorkbenchStatusTone {
+        switch banner.tone {
+        case .error: return .danger
+        case .warning: return .caution
+        case .success: return .healthy
+        case .info: return .neutral
+        }
+    }
+
     var body: some View {
         let isWarn = banner.tone == .warning || banner.tone == .error
-        let fg = banner.tone == .error ? WorkbenchPalette.coral : (isWarn ? WorkbenchPalette.amber : WorkbenchPalette.accentText)
-        let bg = banner.tone == .error ? WorkbenchPalette.coralSoft : (isWarn ? WorkbenchPalette.amberSoft : WorkbenchPalette.accentSoft)
+        let fg = banner.tone == .error ? theme.dangerInk : (isWarn ? theme.warningInk : theme.successInk)
+        let bg = banner.tone == .error ? theme.dangerSoft : (isWarn ? theme.warningSoft : theme.successSoft)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -24,29 +40,45 @@ struct SoftwareFeedbackStrip: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(fg)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(banner.message).workbenchCaption(weight: .medium, tint: WorkbenchPalette.ink)
+                    Text(banner.message).workbenchCaption(weight: .semibold, tint: theme.inkPrimary)
                     if let detail = banner.detail, !detail.isEmpty, !showOutcomesAudit {
-                        Text(detail).workbenchCaption(tint: WorkbenchPalette.secondary).lineLimit(2)
+                        Text(detail).workbenchCaption(tint: theme.inkSecondary).lineLimit(2)
                     }
                 }
                 Spacer()
                 if hasExpandableItems {
                     let count = max(outcomes.count, banner.details.count)
-                    Button(showOutcomesAudit ? "Hide Details" : "Details (\(count))") {
-                        showOutcomesAudit.toggle()
+                    Button {
+                        withAnimation(WorkbenchMotion.disclosure(opening: !showOutcomesAudit, reduceMotion: motionDisabled)) {
+                            showOutcomesAudit.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(
+                                showOutcomesAudit
+                                    ? l10n.tr("收起明细", "Hide Details")
+                                    : l10n.tr("查看明细 (\(count))", "Details (\(count))")
+                            )
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText(value: Double(count)))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .rotationEffect(.degrees(showOutcomesAudit ? 180 : 0))
+                                .animation(
+                                    WorkbenchMotion.disclosure(opening: showOutcomesAudit, reduceMotion: motionDisabled),
+                                    value: showOutcomesAudit
+                                )
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(fg)
+                    .buttonStyle(PrismSoftPillButtonStyle(tone: statusTone, horizontalPadding: 8.5, verticalPadding: 3.5))
                 }
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(WorkbenchPalette.muted)
+                        .font(.system(size: 9.5, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                .help("Dismiss feedback")
-                .accessibilityLabel("Dismiss feedback")
+                .buttonStyle(PrismIconButtonStyle(size: 22, cornerRadius: 6))
+                .help(L10n.close(l10n.resolved))
             }
 
             if showOutcomesAudit && hasExpandableItems {
@@ -57,14 +89,14 @@ struct SoftwareFeedbackStrip: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: outcome.didMoveToTrash ? "checkmark.circle" : "exclamationmark.circle")
                                         .font(.system(size: 10.5))
-                                        .foregroundStyle(outcome.didMoveToTrash ? WorkbenchPalette.accentText : WorkbenchPalette.amber)
+                                        .foregroundStyle(outcome.didMoveToTrash ? theme.successInk : theme.warningInk)
                                     Text(outcome.userFacingMessage).workbenchPath(lineLimit: 2)
                                 }
                             }
                         } else {
                             ForEach(Array(banner.details.enumerated()), id: \.offset) { idx, reason in
                                 Text("\(idx + 1). \(reason)")
-                                    .workbenchCaption(tint: WorkbenchPalette.ink)
+                                    .workbenchCaption(tint: theme.inkPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -73,10 +105,17 @@ struct SoftwareFeedbackStrip: View {
                 }
                 .frame(maxHeight: 116)
                 .padding(.top, 2)
+                .transition(
+                    motionDisabled
+                        ? .opacity
+                        : .opacity.combined(with: .move(edge: .top))
+                )
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(bg)
+        .background(bg, in: shape)
+        .overlay(shape.strokeBorder(fg.opacity(0.28), lineWidth: 1))
+        .clipShape(shape)
     }
 }

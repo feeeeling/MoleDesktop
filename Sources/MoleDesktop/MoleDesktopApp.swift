@@ -8,27 +8,36 @@ struct MoleDesktopApp: App {
     @State private var appState = AppState()
 
     var body: some Scene {
-        // Single-instance native Window(id: "main") so Menu Bar HUD and keyboard shortcuts
-        // reliably summon or recreate the unique workbench window without ever focusing Settings (R3-16).
-        Window("Mole Workbench", id: "main") {
+        let lang = appState.l10n.resolved
+
+        Window("MoleDesktop", id: "main") {
             ContentView(state: appState)
                 .frame(
-                    minWidth: WorkbenchMetrics.minWindowSize.width,
-                    minHeight: WorkbenchMetrics.minWindowSize.height
+                    minWidth: MeridianMetrics.minWindowSize.width,
+                    minHeight: MeridianMetrics.minWindowSize.height
                 )
         }
-        .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(
-            width: WorkbenchMetrics.defaultWindowSize.width,
-            height: WorkbenchMetrics.defaultWindowSize.height
+            width: MeridianMetrics.defaultWindowSize.width,
+            height: MeridianMetrics.defaultWindowSize.height
         )
         .commands {
-            // Remove Cmd+N (single workbench window model)
+            // Single-instance workbench window (disable Cmd+N)
             CommandGroup(replacing: .newItem) {}
 
-            CommandMenu("Navigate") {
-                Button("Home") {
+            // Route macOS App Settings (⌘,) directly into the embedded workbench Settings stage
+            CommandGroup(replacing: .appSettings) {
+                Button(L10n.settingsEllipsis(lang)) {
+                    guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
+                    appState.openSettings()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(appState.navigation.areWorkspaceShortcutsBlocked)
+            }
+
+            CommandMenu(L10n.menuNavigate(lang)) {
+                Button(L10n.navOverview(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
                     appState.navigation.apply(route: .home)
                     appState.openMainWindow()
@@ -36,7 +45,7 @@ struct MoleDesktopApp: App {
                 .keyboardShortcut("1", modifiers: .command)
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked)
 
-                Button("Storage · Caches") {
+                Button(L10n.navClean(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
                     appState.navigation.apply(route: .storage(.caches))
                     appState.openMainWindow()
@@ -44,25 +53,25 @@ struct MoleDesktopApp: App {
                 .keyboardShortcut("2", modifiers: .command)
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked)
 
-                Button("Software · Applications") {
+                Button(L10n.navDisk(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
-                    appState.navigation.apply(route: .software(.applications))
+                    appState.navigation.apply(route: .storage(.diskMap))
                     appState.openMainWindow()
                 }
                 .keyboardShortcut("3", modifiers: .command)
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked)
 
-                Button("Maintenance") {
+                Button(L10n.navApps(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
-                    appState.navigation.apply(route: .maintenance)
+                    appState.navigation.apply(route: .software(.applications))
                     appState.openMainWindow()
                 }
                 .keyboardShortcut("4", modifiers: .command)
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked)
 
-                Button("Storage · Disk Map") {
+                Button(L10n.navCare(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
-                    appState.navigation.apply(route: .storage(.diskMap))
+                    appState.navigation.apply(route: .maintenance)
                     appState.openMainWindow()
                 }
                 .keyboardShortcut("5", modifiers: .command)
@@ -70,7 +79,7 @@ struct MoleDesktopApp: App {
 
                 Divider()
 
-                Button("Settings…") {
+                Button(L10n.settingsEllipsis(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked else { return }
                     appState.openSettings()
                 }
@@ -79,7 +88,7 @@ struct MoleDesktopApp: App {
 
                 Divider()
 
-                Button("Command Palette…") {
+                Button(L10n.commandPaletteEllipsis(lang)) {
                     guard !appState.navigation.isModalSheetPresented, NSApp.modalWindow == nil else { return }
                     appState.navigation.toggleCommandPalette()
                     if appState.navigation.isCommandPalettePresented {
@@ -89,32 +98,27 @@ struct MoleDesktopApp: App {
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(appState.navigation.isModalSheetPresented || NSApp.modalWindow != nil)
 
-                Button(appState.navigation.effectiveInspectorPresented ? "Hide Inspector" : "Show Inspector") {
+                Button(appState.navigation.effectiveInspectorPresented ? L10n.hideInspector(lang) : L10n.showInspector(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked, appState.navigation.isMainWorkbenchWindowKey else { return }
                     appState.navigation.toggleInspector()
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(!appState.navigation.hasCollapsibleInspector || appState.navigation.areWorkspaceShortcutsBlocked || !appState.navigation.isMainWindowKey)
 
-                Button("Filter Current List") {
+                Button(L10n.filterCurrentList(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked, appState.navigation.isMainWorkbenchWindowKey else { return }
                     appState.navigation.triggerSearchFocus()
                 }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(!appState.navigation.canSearchCurrentWorkspace || appState.navigation.areWorkspaceShortcutsBlocked || !appState.navigation.isMainWindowKey)
 
-                Button("Refresh Current View") {
+                Button(L10n.refresh(lang)) {
                     guard !appState.navigation.areWorkspaceShortcutsBlocked, appState.navigation.isMainWorkbenchWindowKey else { return }
                     appState.refreshCurrentView()
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked || !appState.navigation.isMainWindowKey)
             }
-        }
-
-        // Native macOS Settings Scene (automatically handles ⌘, and shares target with ⌘6)
-        Settings {
-            SettingsView(state: appState)
         }
 
         MenuBarExtra {
@@ -151,11 +155,12 @@ private struct MenuBarStatusLabel: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        AppState.active?.theme.applySystemAppearance()
+        AppState.active?.theme.applyRuntimeAppIcon()
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running quietly in the Menu Bar HUD when main window is closed
         false
     }
 

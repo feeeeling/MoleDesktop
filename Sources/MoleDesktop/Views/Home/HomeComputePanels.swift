@@ -1,144 +1,211 @@
 import SwiftUI
 import MoleDesktopCore
 
-/// Equal-height two-column compute workspace: CPU (with P/E CoreLoadGrid & Sparkline) and Memory.
-struct HomeComputeRow: View {
+/// Center hero card: Apple Silicon Processor & GPU telemetry with 8P+4E dual-tier equalizer.
+struct HomeCPUCard: View {
     let snapshot: StatusSnapshot
     let cpuHistory: [Double]
-    let memoryHistory: [Double]
+
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+
+    @State private var hoveredCore: CoreLoadSample?
+    @State private var hoveredCoreRow: Int?
+    @State private var scrubbedCPUIndex: Int?
+    @State private var scrubbedCPUValue: Double?
+
+    private var suppressMotion: Bool { reduceMotion || isOffscreenCapture }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            cpuPanel
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            memoryPanel
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var cpuPanel: some View {
         let cpu = snapshot.cpu
         let samples = buildCoreSamples(from: cpu)
+        let pAvg = averageLoad(samples.filter { !$0.isEfficiency })
+        let eAvg = averageLoad(samples.filter(\.isEfficiency))
+        let series = normalizedSeries(cpuHistory, fallback: cpu.usage)
+        let displayedUsage = scrubbedCPUValue ?? cpu.usage
 
-        return WorkbenchSurfaceCard(padding: 12, fill: WorkbenchPalette.surface) {
+        PrismCard(
+            padding: 16,
+            cornerRadius: MeridianMetrics.heroCardRadius,
+            shadow: .elevatedCard,
+            fillHeight: true
+        ) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Label("CPU", systemImage: "cpu")
-                        .workbenchSection()
-                    Spacer()
-                    Text(String(format: "%.1f%%", cpu.usage))
-                        .workbenchMonoMetric(.hero, tint: cpuUsageTint(cpu.usage))
+                    Text(l10n.tr("处理器与图形", "Processor & GPU"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
+                    Spacer(minLength: 4)
+                    Text(String(format: "%.1f%%", displayedUsage))
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(scrubbedCPUValue != nil ? theme.primaryInk : cpuUsageTint(displayedUsage))
+                        .contentTransition(.numericText(value: displayedUsage))
+                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedUsage)
+                        .frame(minWidth: 78, alignment: .trailing)
                 }
+                .frame(height: 28)
+
+                Group {
+                    if let idx = scrubbedCPUIndex {
+                        Text(
+                            l10n.tr(
+                                "历史回看 · 第 \(idx + 1)/\(series.count) 采样点",
+                                "History · Sample \(idx + 1)/\(series.count)"
+                            )
+                        )
+                        .foregroundStyle(theme.primaryInk)
+                    } else {
+                        Text(
+                            snapshot.hardware.cpuModel.isEmpty
+                                ? cpuCoreSummary(cpu)
+                                : L10n.cpuModel(snapshot.hardware.cpuModel, l10n.resolved)
+                        )
+                        .foregroundStyle(theme.inkTertiary)
+                    }
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(height: 15, alignment: .leading)
+                .animation(WorkbenchMotion.hover(entering: scrubbedCPUIndex != nil, reduceMotion: suppressMotion), value: scrubbedCPUIndex != nil)
 
                 CompactSparkline(
-                    values: normalizedSeries(cpuHistory, fallback: cpu.usage),
-                    tint: WorkbenchPalette.accent,
-                    fillTint: WorkbenchPalette.selection,
-                    height: 22
+                    values: series,
+                    tint: theme.primaryInk,
+                    height: 38,
+                    interactiveUnit: "%",
+                    onHoverSample: { index, value in
+                        withAnimation(WorkbenchMotion.hover(entering: value != nil, reduceMotion: suppressMotion)) {
+                            scrubbedCPUIndex = index
+                            scrubbedCPUValue = value
+                        }
+                    }
                 )
 
                 if !samples.isEmpty {
                     coreLoadSection(samples)
                 }
 
+                Spacer(minLength: 0)
+
                 HairlineDivider()
 
-                HStack(spacing: 10) {
-                    Text(String(format: "Load %.2f · %.2f · %.2f", cpu.load1, cpu.load5, cpu.load15))
-                        .workbenchCaption(tint: WorkbenchPalette.secondary)
-                    Spacer()
-                    if let gpu = snapshot.gpu?.first {
-                        Text(String(format: "GPU %.0f%%", gpu.usage))
-                            .workbenchCaption(weight: .medium, tint: WorkbenchPalette.secondary)
-                        Text("·").workbenchCaption()
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(spacing: 6) {
+                        if let core = hoveredCore {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(core.isEfficiency ? theme.series2 : theme.primaryFill)
+                                    .frame(width: 5.5, height: 5.5)
+                                Text(singleCoreDetailLabel(core))
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(theme.inkPrimary)
+                                    .contentTransition(.numericText(value: core.utilization))
+                                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: core.utilization)
+                            }
+                            .transition(.opacity)
+                        } else if let pAvg, let eAvg {
+                            Text(
+                                l10n.tr(
+                                    String(format: "性能核 %.0f%% · 能效核 %.0f%%", pAvg, eAvg),
+                                    String(format: "P-Cores %.0f%% · E-Cores %.0f%%", pAvg, eAvg)
+                                )
+                            )
+                            .foregroundStyle(theme.inkSecondary)
+                            .contentTransition(.numericText())
+                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: "\(Int(pAvg.rounded()))-\(Int(eAvg.rounded()))")
+                            .transition(.opacity)
+                        } else {
+                            Text(cpuCoreSummary(cpu))
+                                .foregroundStyle(theme.inkSecondary)
+                                .transition(.opacity)
+                        }
+                        Spacer(minLength: 4)
+                        if let gpu = snapshot.gpu?.first {
+                            Text(
+                                l10n.tr(
+                                    String(format: "图形 %.1f%%", gpu.usage),
+                                    String(format: "GPU %.1f%%", gpu.usage)
+                                )
+                            )
+                            .fontWeight(.semibold)
+                            .foregroundStyle(theme.primaryInk)
+                            .contentTransition(.numericText(value: gpu.usage))
+                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: gpu.usage)
+                            .frame(minWidth: 66, alignment: .trailing)
+                        }
                     }
-                    Text(cpuCoreSummary(cpu))
-                        .workbenchCaption()
+                    .frame(height: 16, alignment: .leading)
+                    .animation(WorkbenchMotion.hover(entering: hoveredCore != nil, reduceMotion: suppressMotion), value: hoveredCore?.id)
+
+                    Text(
+                        l10n.tr(
+                            String(format: "系统负载 %.2f · %.2f · %.2f", cpu.load1, cpu.load5, cpu.load15),
+                            String(format: "Load Avg %.2f · %.2f · %.2f", cpu.load1, cpu.load5, cpu.load15)
+                        )
+                    )
+                    .foregroundStyle(theme.inkTertiary)
+                    .contentTransition(.numericText())
+                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: "\(cpu.load1)-\(cpu.load5)-\(cpu.load15)")
+                    .frame(height: 14, alignment: .leading)
                 }
+                .font(.system(size: 10.2, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
     @ViewBuilder
     private func coreLoadSection(_ samples: [CoreLoadSample]) -> some View {
         if samples.count <= 12 {
-            CoreLoadGrid(cores: samples, barHeight: 24)
+            CoreLoadGrid(
+                cores: samples,
+                barHeight: 32,
+                onHoverCore: { handleCoreHover($0, rowID: 0) }
+            )
         } else {
             let split = (samples.count + 1) / 2
-            VStack(spacing: 6) {
-                CoreLoadGrid(cores: Array(samples.prefix(split)), barHeight: 18)
-                CoreLoadGrid(cores: Array(samples.dropFirst(split)), barHeight: 18)
+            VStack(spacing: 4) {
+                CoreLoadGrid(
+                    cores: Array(samples.prefix(split)),
+                    barHeight: 16,
+                    onHoverCore: { handleCoreHover($0, rowID: 0) }
+                )
+                CoreLoadGrid(
+                    cores: Array(samples.dropFirst(split)),
+                    barHeight: 16,
+                    onHoverCore: { handleCoreHover($0, rowID: 1) }
+                )
             }
         }
     }
 
-    private var memoryPanel: some View {
-        let mem = snapshot.memory
-        let pressure = memoryPressureStyle(mem.pressure)
-
-        return WorkbenchSurfaceCard(padding: 12, fill: WorkbenchPalette.surface) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center) {
-                    Label("Memory", systemImage: "memorychip")
-                        .workbenchSection()
-                    Spacer()
-                    SemanticStatusPill(pressure.label, systemImage: pressure.icon, tone: pressure.tone)
-                }
-
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%.0f%%", mem.usedPercent))
-                        .workbenchMonoMetric(.hero, tint: WorkbenchPalette.ink)
-                    Text("\(ByteFormatting.format(mem.used)) / \(ByteFormatting.format(mem.total))")
-                        .workbenchBody(tint: WorkbenchPalette.secondary)
-                    Spacer()
-                }
-
-                SegmentedCapacityBar(
-                    totalBytes: max(1, mem.total),
-                    segments: [
-                        CapacitySegment(
-                            id: "mem-used",
-                            label: "Used \(ByteFormatting.format(mem.used))",
-                            bytes: mem.used,
-                            tint: pressure.barTint
-                        )
-                    ],
-                    height: 7
-                )
-
-                CompactSparkline(
-                    values: normalizedSeries(memoryHistory, fallback: mem.usedPercent),
-                    tint: WorkbenchPalette.slate,
-                    fillTint: WorkbenchPalette.inset,
-                    height: 28
-                )
-
-                Spacer(minLength: 0)
-
-                HairlineDivider()
-
-                HStack(spacing: 12) {
-                    metricPair(label: "Available", value: ByteFormatting.format(mem.available))
-                    if let cached = mem.cached, cached > 0 {
-                        metricPair(label: "Cached", value: ByteFormatting.format(cached))
-                    }
-                    if let swap = mem.swapUsed, swap > 0 {
-                        metricPair(label: "Swap", value: ByteFormatting.format(swap))
-                    }
-                    Spacer(minLength: 0)
-                }
+    private func handleCoreHover(_ sample: CoreLoadSample?, rowID: Int) {
+        withAnimation(WorkbenchMotion.hover(entering: sample != nil, reduceMotion: suppressMotion)) {
+            if let sample {
+                hoveredCore = sample
+                hoveredCoreRow = rowID
+            } else if hoveredCoreRow == rowID {
+                hoveredCore = nil
+                hoveredCoreRow = nil
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
-    private func metricPair(label: String, value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(label).workbenchCaption()
-            Text(value).workbenchCaption(weight: .semibold, tint: WorkbenchPalette.ink)
+    private func singleCoreDetailLabel(_ core: CoreLoadSample) -> String {
+        let pct = Int(core.utilization.rounded())
+        if core.id.hasPrefix("P") {
+            return l10n.tr("\(core.id) 性能核 · \(pct)%", "\(core.id) P-Core · \(pct)%")
         }
+        if core.id.hasPrefix("E") {
+            return l10n.tr("\(core.id) 能效核 · \(pct)%", "\(core.id) E-Core · \(pct)%")
+        }
+        return l10n.tr("\(core.id) 核心 · \(pct)%", "\(core.id) Core · \(pct)%")
     }
 
     private func buildCoreSamples(from cpu: CPUMetrics) -> [CoreLoadSample] {
@@ -159,28 +226,146 @@ struct HomeComputeRow: View {
         }
     }
 
+    private func averageLoad(_ list: [CoreLoadSample]) -> Double? {
+        guard !list.isEmpty else { return nil }
+        return list.reduce(0.0) { $0 + $1.utilization } / Double(list.count)
+    }
+
     private func cpuCoreSummary(_ cpu: CPUMetrics) -> String {
         if let p = cpu.pCoreCount, let e = cpu.eCoreCount, p > 0 || e > 0 {
             let total = cpu.logicalCPU > 0 ? cpu.logicalCPU : (p + e)
-            return "\(total) cores (\(p)P + \(e)E)"
+            return "\(total)C (\(p)P + \(e)E)"
         }
-        return "\(max(1, cpu.logicalCPU)) cores"
+        return "\(max(1, cpu.logicalCPU))C"
     }
 
     private func cpuUsageTint(_ usage: Double) -> Color {
-        if usage >= 85 { return WorkbenchPalette.coral }
-        if usage >= 65 { return WorkbenchPalette.amber }
-        return WorkbenchPalette.ink
+        if usage >= 85 { return theme.dangerInk }
+        if usage >= 65 { return theme.warningInk }
+        return theme.inkPrimary
     }
 
-    private func memoryPressureStyle(_ raw: String) -> (label: String, icon: String, tone: WorkbenchStatusTone, barTint: Color) {
+    private func normalizedSeries(_ history: [Double], fallback: Double) -> [Double] {
+        if history.count >= 2 { return history }
+        let v = history.first ?? fallback
+        return [v, v]
+    }
+}
+
+/// Right hero card: Unified Memory ledger with trend sparkline and nested SurfaceLevel.block well.
+struct HomeMemoryCard: View {
+    let snapshot: StatusSnapshot
+    let memoryHistory: [Double]
+
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+
+    @State private var scrubbedMemValue: Double?
+
+    private var suppressMotion: Bool { reduceMotion || isOffscreenCapture }
+
+    var body: some View {
+        let mem = snapshot.memory
+        let pressure = memoryPressureStyle(mem.pressure)
+        let displayedPercent = scrubbedMemValue ?? mem.usedPercent
+        let displayedUsedBytes: Int64 = {
+            if let scrubbed = scrubbedMemValue {
+                return Int64((Double(mem.total) * max(0, min(100, scrubbed)) / 100.0).rounded())
+            }
+            return mem.used
+        }()
+
+        PrismCard(
+            padding: 16,
+            cornerRadius: MeridianMetrics.heroCardRadius,
+            shadow: .elevatedCard,
+            fillHeight: true
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center) {
+                    Text(l10n.tr("统一内存", "Unified Memory"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
+                    Spacer(minLength: 4)
+                    SemanticStatusPill(pressure.label, systemImage: pressure.icon, tone: pressure.tone)
+                }
+                .frame(height: 22)
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(String(format: "%.0f%%", displayedPercent))
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(scrubbedMemValue != nil ? theme.series2 : theme.inkPrimary)
+                        .contentTransition(.numericText(value: displayedPercent))
+                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedPercent)
+                        .frame(minWidth: 62, alignment: .leading)
+                    Spacer(minLength: 4)
+                    Text("\(ByteFormatting.format(displayedUsedBytes)) / \(ByteFormatting.format(mem.total))")
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.inkSecondary)
+                        .contentTransition(.numericText())
+                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedUsedBytes)
+                        .lineLimit(1)
+                }
+                .frame(height: 28)
+
+                CompactSparkline(
+                    values: normalizedSeries(memoryHistory, fallback: mem.usedPercent),
+                    tint: theme.series2,
+                    height: 44,
+                    interactiveUnit: "%",
+                    onHoverSample: { _, value in
+                        withAnimation(WorkbenchMotion.hover(entering: value != nil, reduceMotion: suppressMotion)) {
+                            scrubbedMemValue = value
+                        }
+                    }
+                )
+
+                Spacer(minLength: 0)
+
+                PrismBlock(padding: 10, cornerRadius: MeridianMetrics.blockRadius) {
+                    VStack(spacing: 5.5) {
+                        kvRow(l10n.tr("可用内存", "Available"), ByteFormatting.format(mem.available))
+                        kvRow(
+                            l10n.tr("文件缓存", "File Cache"),
+                            mem.cached.map(ByteFormatting.format) ?? "—"
+                        )
+                        kvRow(
+                            l10n.tr("交换空间", "Swap Used"),
+                            mem.swapUsed.map(ByteFormatting.format) ?? "0 B"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func kvRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 10.8, weight: .medium))
+                .foregroundStyle(theme.inkSecondary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(theme.inkPrimary)
+                .contentTransition(.numericText())
+                .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: value)
+        }
+    }
+
+    private func memoryPressureStyle(_ raw: String) -> (label: String, icon: String, tone: WorkbenchStatusTone) {
         switch raw.lowercased() {
         case "critical", "red":
-            return ("Critical", "exclamationmark.octagon.fill", .danger, WorkbenchPalette.coral)
+            return (l10n.tr("紧张", "Critical"), "exclamationmark.octagon.fill", .danger)
         case "warn", "warning", "yellow":
-            return ("Elevated", "exclamationmark.triangle.fill", .caution, WorkbenchPalette.amber)
+            return (l10n.tr("偏高", "Elevated"), "exclamationmark.triangle.fill", .caution)
         default:
-            return ("Normal", "checkmark.circle.fill", .healthy, WorkbenchPalette.slate)
+            return (l10n.tr("正常", "Normal"), "checkmark.circle.fill", .healthy)
         }
     }
 

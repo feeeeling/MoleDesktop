@@ -1,0 +1,151 @@
+name: Release MoleDesktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without leading v (e.g. 1.1.0)'
+        required: true
+        default: '1.1.0'
+        type: string
+      draft:
+        description: 'Publish as a draft GitHub Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build, Test & Package (macOS arm64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW_VERSION="${{ inputs.version }}"
+            VERSION="${RAW_VERSION#v}"
+            TAG="v${VERSION}"
+            IS_DRAFT="${{ inputs.draft }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            IS_DRAFT="false"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "draft=${IS_DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG} (version: ${VERSION}, arch: $(uname -m))"
+
+      - name: Install open-source Mole CLI for bundling
+        id: mole
+        shell: bash
+        run: |
+          brew update
+          brew install mole
+          MOLE_BIN="$(command -v mo)"
+          MOLE_RESOLVED="$(readlink -f "$MOLE_BIN")"
+          MOLE_LIBEXEC_DIR="$(dirname "$MOLE_RESOLVED")"
+          if [[ ! -f "$MOLE_LIBEXEC_DIR/mole" || ! -d "$MOLE_LIBEXEC_DIR/bin" || ! -d "$MOLE_LIBEXEC_DIR/lib" ]]; then
+            MOLE_LIBEXEC_DIR="$(brew --prefix mole)/libexec"
+          fi
+          test -x "$MOLE_LIBEXEC_DIR/mole"
+          "$MOLE_LIBEXEC_DIR/mole" --version
+          echo "libexec_dir=${MOLE_LIBEXEC_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Run full Swift test suite
+        shell: bash
+        run: swift test
+
+      - name: Build self-contained MoleDesktop.app
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          MOLE_LIBEXEC_DIR: ${{ steps.mole.outputs.libexec_dir }}
+          REQUIRE_BUNDLED_MOLE: '1'
+        run: |
+          ./scripts/build-app.sh
+          codesign --verify --deep --strict --verbose=2 dist/MoleDesktop.app
+
+      - name: Verify bundled Mole engine in clean PATH
+        shell: bash
+        run: |
+          BUNDLED_MOLE="dist/MoleDesktop.app/Contents/Resources/mole/mole"
+          test -x "$BUNDLED_MOLE"
+          test -f "dist/MoleDesktop.app/Contents/Resources/mole/LICENSE"
+          env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" "$BUNDLED_MOLE" --version
+          env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" "$BUNDLED_MOLE" status --json | head -c 300
+          echo ""
+
+      - name: Build drag-to-install DMG and ZIP release archives
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          SKIP_FINDER_LAYOUT: '1'
+        run: |
+          ./scripts/build-dmg.sh
+          VERSION="${{ steps.meta.outputs.version }}"
+          ARCH="$(uname -m)"
+          ZIP_NAME="MoleDesktop-${VERSION}-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/MoleDesktop.app "dist/${ZIP_NAME}"
+          (
+            cd dist
+            shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256"
+          )
+          ./scripts/update-cask.sh "${VERSION}" "dist/MoleDesktop-${VERSION}-${ARCH}.dmg.sha256"
+          cp packaging/homebrew/moledesktop.rb "dist/moledesktop.rb"
+          ls -lh dist/
+
+      - name: Check if GitHub Release already exists
+        id: check_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ steps.meta.outputs.tag }} already exists; skipping overwrite to preserve signed assets and SHA-256."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        if: steps.check_release.outputs.exists != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: MoleDesktop ${{ steps.meta.outputs.tag }}
+          draft: ${{ steps.meta.outputs.draft == 'true' }}
+          generate_release_notes: true
+          body: |
+            ## Install MoleDesktop ${{ steps.meta.outputs.tag }} (macOS Apple Silicon, macOS 14+)
+
+            MoleDesktop ships with the open-source **Mole CLI engine built-in** (GPL-3.0-or-later) — no Homebrew prerequisite required.
+
+            ### Option 1: One-line Installer (Recommended, handles Gatekeeper automatically)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/feeeeling/MoleDesktop/main/scripts/install.sh | bash
+            ```
+
+            ### Option 2: Drag-to-Install Disk Image (`.dmg`)
+            Download `MoleDesktop-${{ steps.meta.outputs.version }}-arm64.dmg` below, open it, and drag **MoleDesktop.app** into **Applications**.
+            *(Ad-hoc signed build: if macOS Gatekeeper warns on first launch, run `xattr -dr com.apple.quarantine /Applications/MoleDesktop.app`.)*
+
+            ### SHA-256 Checksums
+            Verify downloads using the attached `.sha256` files.
+          files: |
+            dist/MoleDesktop-${{ steps.meta.outputs.version }}-arm64.dmg
+            dist/MoleDesktop-${{ steps.meta.outputs.version }}-arm64.dmg.sha256
+            dist/MoleDesktop-${{ steps.meta.outputs.version }}-arm64.zip
+            dist/MoleDesktop-${{ steps.meta.outputs.version }}-arm64.zip.sha256
+            dist/moledesktop.rb

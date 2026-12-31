@@ -2,42 +2,60 @@ import SwiftUI
 import AppKit
 import MoleDesktopCore
 
-/// Renders the real `.icns` icon directly from the app bundle (reliable in both live and sandboxed contexts),
-/// falling back cleanly to a crisp rounded SF Symbol badge when an app bundle is absent or has no readable icon.
+/// Renders the real `.icns` icon directly bare (no unnecessary box or border, per FlClash `.agents/surfaces.md`),
+/// backed by an in-memory cache so hover/selection micro-animations stay 60fps with zero disk I/O stalls,
+/// falling back cleanly to a subtle SF Symbol when an app bundle icon is absent.
 struct SoftwareAppIconView: View {
+    @MainActor
+    private final class IconCache {
+        static let shared = IconCache()
+        private let images = NSCache<NSString, NSImage>()
+        private var misses = Set<String>()
+
+        func icon(for appPath: String) -> NSImage? {
+            if let cached = images.object(forKey: appPath as NSString) {
+                return cached
+            }
+            if misses.contains(appPath) {
+                return nil
+            }
+            let plistPath = "\(appPath)/Contents/Info.plist"
+            if let dict = NSDictionary(contentsOfFile: plistPath) {
+                let rawName = (dict["CFBundleIconFile"] as? String) ?? (dict["CFBundleIconName"] as? String)
+                if let rawName, !rawName.isEmpty {
+                    let fileName = rawName.hasSuffix(".icns") ? rawName : "\(rawName).icns"
+                    let icnsPath = "\(appPath)/Contents/Resources/\(fileName)"
+                    if let img = NSImage(contentsOfFile: icnsPath), img.isValid {
+                        images.setObject(img, forKey: appPath as NSString)
+                        return img
+                    }
+                }
+            }
+            misses.insert(appPath)
+            return nil
+        }
+    }
+
+    @Environment(\.meridianTheme) private var theme
     let app: InstalledApp
     let size: CGFloat
 
     var body: some View {
-        if let icon = loadBundleIcon() {
+        if let icon = IconCache.shared.icon(for: app.path) {
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                    .fill(WorkbenchPalette.inset)
+                RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+                    .fill(theme.block)
                     .frame(width: size, height: size)
                 Image(systemName: fallbackSymbol)
-                    .font(.system(size: size * 0.48, weight: .semibold))
-                    .foregroundStyle(WorkbenchPalette.secondary)
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(theme.primaryInk)
             }
         }
-    }
-
-    private func loadBundleIcon() -> NSImage? {
-        let plistPath = "\(app.path)/Contents/Info.plist"
-        guard let dict = NSDictionary(contentsOfFile: plistPath) else { return nil }
-        let rawName = (dict["CFBundleIconFile"] as? String) ?? (dict["CFBundleIconName"] as? String)
-        if let rawName, !rawName.isEmpty {
-            let fileName = rawName.hasSuffix(".icns") ? rawName : "\(rawName).icns"
-            let icnsPath = "\(app.path)/Contents/Resources/\(fileName)"
-            if let img = NSImage(contentsOfFile: icnsPath), img.isValid {
-                return img
-            }
-        }
-        return nil
     }
 
     private var fallbackSymbol: String {

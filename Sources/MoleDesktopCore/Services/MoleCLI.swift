@@ -32,6 +32,42 @@ public struct CLIExecutionResult: Sendable, Equatable {
     }
 }
 
+public enum MoleEngineSource: Sendable, Equatable {
+    case system(path: String)
+    case bundled(path: String)
+    case unavailable
+
+    public var binaryPath: String? {
+        switch self {
+        case .system(let path), .bundled(let path):
+            return path
+        case .unavailable:
+            return nil
+        }
+    }
+
+    public var isSystem: Bool {
+        if case .system = self { return true }
+        return false
+    }
+
+    public var isBundled: Bool {
+        if case .bundled = self { return true }
+        return false
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .system:
+            return "System CLI"
+        case .bundled:
+            return "Bundled Engine"
+        case .unavailable:
+            return "Unavailable"
+        }
+    }
+}
+
 public enum MoleCLIError: LocalizedError, Sendable, Equatable {
     case binaryNotFound
     case executionFailed(exitCode: Int32, message: String)
@@ -41,7 +77,7 @@ public enum MoleCLIError: LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .binaryNotFound:
-            return "Mole CLI (`mo`) not found. Install it with `brew install mole`."
+            return "Mole CLI engine not found in system PATH or app bundle (`Contents/Resources/mole/mole`). Reinstall MoleDesktop or run `brew install mole`."
         case .executionFailed(let code, let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
@@ -59,8 +95,13 @@ public enum MoleCLIError: LocalizedError, Sendable, Equatable {
 public final class MoleCLI: Sendable {
     public static let shared = MoleCLI()
 
+    public static var defaultBundledBinaryPath: String? {
+        Bundle.main.resourceURL?.appendingPathComponent("mole/mole").path
+    }
+
     private let candidatePaths: [String]
     private let allowPATHFallback: Bool
+    private let bundledBinaryPath: String?
     private let environmentOverrides: [String: String]
 
     public init(
@@ -71,32 +112,49 @@ public final class MoleCLI: Sendable {
             "/usr/local/bin/mole"
         ],
         allowPATHFallback: Bool = true,
+        bundledBinaryPath: String? = MoleCLI.defaultBundledBinaryPath,
         environmentOverrides: [String: String] = [:]
     ) {
         self.candidatePaths = candidatePaths
         self.allowPATHFallback = allowPATHFallback
+        self.bundledBinaryPath = bundledBinaryPath
         self.environmentOverrides = environmentOverrides
     }
 
-    public func locateBinary() -> String? {
+    /// Resolves the Mole CLI engine with priority:
+    /// 1. System-installed binary (standard Homebrew/local paths, then `PATH` if allowed)
+    /// 2. App-bundled fallback (`Contents/Resources/mole/mole` or injected `bundledBinaryPath`)
+    /// 3. `.unavailable` when neither exists.
+    public func resolveEngine() -> MoleEngineSource {
         let fm = FileManager.default
         for path in candidatePaths where fm.isExecutableFile(atPath: path) {
-            return path
+            return .system(path: path)
         }
-        guard allowPATHFallback else { return nil }
-        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
-            for dir in pathEnv.split(separator: ":") {
-                let moPath = String(dir) + "/mo"
+        if allowPATHFallback, let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for rawDir in pathEnv.split(separator: ":") {
+                let dir = String(rawDir).trimmingCharacters(in: .whitespaces)
+                guard !dir.isEmpty else { continue }
+                let trimmedDir = dir.hasSuffix("/") ? String(dir.dropLast()) : dir
+                let moPath = trimmedDir + "/mo"
                 if fm.isExecutableFile(atPath: moPath) {
-                    return moPath
+                    return .system(path: moPath)
                 }
-                let molePath = String(dir) + "/mole"
+                let molePath = trimmedDir + "/mole"
                 if fm.isExecutableFile(atPath: molePath) {
-                    return molePath
+                    return .system(path: molePath)
                 }
             }
         }
-        return nil
+        if let bundledPath = bundledBinaryPath,
+           !bundledPath.isEmpty,
+           fm.isExecutableFile(atPath: bundledPath) {
+            return .bundled(path: bundledPath)
+        }
+        return .unavailable
+    }
+
+    public func locateBinary() -> String? {
+        resolveEngine().binaryPath
     }
 
     public func defaultEnvironment() -> [String: String] {
@@ -230,18 +288,20 @@ public final class MoleCLI: Sendable {
     }
 
     public func inspectEnvironment() async -> MoleEnvironmentInfo {
-        guard let path = locateBinary() else {
-            return MoleEnvironmentInfo(isAvailable: false)
+        let source = resolveEngine()
+        guard let path = source.binaryPath else {
+            return MoleEnvironmentInfo(isAvailable: false, engineSource: .unavailable)
         }
         do {
             let res = try await run(arguments: ["--version"], timeout: 15, allowNonZeroExit: false)
-            return MoleOutputParser.parseVersionOutput(res.stdout, cliPath: path)
+            return MoleOutputParser.parseVersionOutput(res.stdout, cliPath: path, engineSource: source)
         } catch {
             return MoleEnvironmentInfo(
                 cliPath: path,
                 version: "Error",
                 isAvailable: false,
-                rawVersionOutput: error.localizedDescription
+                rawVersionOutput: error.localizedDescription,
+                engineSource: source
             )
         }
     }

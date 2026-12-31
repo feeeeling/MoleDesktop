@@ -1,11 +1,7 @@
 import SwiftUI
 import MoleDesktopCore
 
-/// High-density ranked directory & file list for Disk Map (Column 2 of Scheme B 3-column layout).
-/// - Unified system + whitelist protection guidance (`R3-11`).
-/// - Distinguishes `DiskNodeReadState` permission denied / partial read vs real empty directory (`R3-17`).
-/// - Never silently truncates above 80 items: shows explicit count + "Show All" button (`R3-27`).
-/// - Pixel-exact 74/46/16pt shared column slots and keyboard/accessibility support (`R3-22`).
+/// High-density ranked directory & file ledger for `⌘3 磁盘 / Disk` synced live with Sunburst / Treemap.
 struct StorageDiskMapListView: View {
     let storage: StorageWorkbenchStore
     let parent: DiskNode
@@ -15,214 +11,313 @@ struct StorageDiskMapListView: View {
     let onDrillDown: (DiskNode) -> Void
     let onRequestTrash: (DiskNode) -> Void
 
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var showAllChildren = false
     @FocusState private var keyboardFocusedPath: String?
 
+    private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
+
     private static let defaultLimit = 80
-    private static let sizeColumnWidth: CGFloat = 74
-    private static let shareColumnWidth: CGFloat = 46
-    private static let disclosureWidth: CGFloat = 16
+    private static let sizeColumnWidth: CGFloat = 76
+    private static let shareColumnWidth: CGFloat = 48
+    private static let trailingSlotWidth: CGFloat = 44
 
     var body: some View {
         let totalCount = parent.children.count
         let visible = showAllChildren ? parent.children : Array(parent.children.prefix(Self.defaultLimit))
 
-        GeometryReader { geo in
-            let showShare = geo.size.width >= 280
+        PrismCard(padding: 0, cornerRadius: MeridianMetrics.cardRadius, fillHeight: true) {
+            GeometryReader { geo in
+                let showShare = geo.size.width >= 300
 
-            VStack(spacing: 0) {
-                if case .partiallyReadable(let count, let sample) = parent.readState {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(WorkbenchPalette.amber)
-                        Text("\(ByteFormatting.pluralized(count, singular: "subdirectory")) could not be read due to permissions.")
-                            .workbenchCaption(weight: .medium, tint: WorkbenchPalette.ink)
+                VStack(spacing: 0) {
+                    if case .partiallyReadable(let count, let sample) = parent.readState {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.warningInk)
+                            Text(
+                                l10n.tr(
+                                    "有 \(count) 个受权限保护的子目录未能读取。",
+                                    "\(ByteFormatting.pluralized(count, singular: "subdirectory")) could not be read due to permissions."
+                                )
+                            )
+                            .workbenchCaption(weight: .medium, tint: theme.inkPrimary)
                             .lineLimit(1)
-                        Spacer()
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(theme.warningSoft)
+                        .help(sample)
+                        HairlineDivider()
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(WorkbenchPalette.amberSoft)
-                    .help(sample)
+
+                    HStack(spacing: 8) {
+                        Text(l10n.tr("目录与文件排行", "Directory & File Ranking"))
+                            .workbenchCaption(weight: .semibold, tint: theme.inkSecondary)
+                        Spacer(minLength: 4)
+                        Text(l10n.tr("体积", "Size"))
+                            .workbenchCaption(weight: .semibold)
+                            .frame(width: Self.sizeColumnWidth, alignment: .trailing)
+                        if showShare {
+                            Text(l10n.tr("占比", "Share"))
+                                .workbenchCaption(weight: .semibold)
+                                .frame(width: Self.shareColumnWidth, alignment: .trailing)
+                        }
+                        Color.clear.frame(width: Self.trailingSlotWidth, height: 1)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(theme.block.opacity(0.65))
+
                     HairlineDivider()
-                }
 
-                HStack(spacing: 8) {
-                    Text("Name").workbenchCaption(weight: .medium)
-                    Spacer(minLength: 4)
-                    Text("Size")
-                        .workbenchCaption(weight: .medium)
-                        .frame(width: Self.sizeColumnWidth, alignment: .trailing)
-                    if showShare {
-                        Text("Share")
-                            .workbenchCaption(weight: .medium)
-                            .frame(width: Self.shareColumnWidth, alignment: .trailing)
-                    }
-                    Color.clear.frame(width: Self.disclosureWidth, height: 1)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(WorkbenchPalette.inset)
-
-                HairlineDivider()
-
-                if parent.isUnreadable {
-                    WorkbenchEmptyState(
-                        systemImage: "lock.slash",
-                        title: "Permission Required",
-                        message: parent.readState.errorSummary ?? "macOS prevented reading this directory.",
-                        actionTitle: "Reveal in Finder",
-                        action: { StoragePathActions.revealInFinder(parent.path) }
-                    )
-                } else if visible.isEmpty {
-                    WorkbenchEmptyState(
-                        systemImage: "folder",
-                        title: "Empty Directory",
-                        message: "This directory was read cleanly and contains 0 items."
-                    )
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(visible.enumerated()), id: \.element.id) { idx, child in
-                                rankedRow(index: idx, child: child, showShare: showShare)
-                                if idx < visible.count - 1 {
-                                    HairlineDivider().padding(.leading, 32)
+                    if parent.isUnreadable {
+                        WorkbenchEmptyState(
+                            systemImage: "lock.slash",
+                            title: l10n.tr("需要目录访问权限", "Permission Required"),
+                            message: parent.readState.errorSummary ?? l10n.tr("macOS 阻止了读取该目录。", "macOS prevented reading this directory."),
+                            actionTitle: L10n.revealInFinder(l10n.resolved),
+                            action: { StoragePathActions.revealInFinder(parent.path) }
+                        )
+                    } else if visible.isEmpty {
+                        WorkbenchEmptyState(
+                            systemImage: "folder",
+                            title: l10n.tr("空目录", "Empty Directory"),
+                            message: l10n.tr("该目录内不包含任何文件。", "This directory contains 0 items.")
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(visible.enumerated()), id: \.element.id) { idx, child in
+                                    let swatches = theme.sunburstSwatches
+                                    let swatch = swatches[min(idx, swatches.count - 1)]
+                                    let childPrefix = child.path.hasSuffix("/") ? child.path : child.path + "/"
+                                    let isRowFocused = (focusedPath == child.path) || (focusedPath?.hasPrefix(childPrefix) == true)
+                                    DiskMapRankedRow(
+                                        child: child,
+                                        parentSizeBytes: parent.sizeBytes,
+                                        swatch: swatch,
+                                        isFocused: isRowFocused,
+                                        isExternallyHovered: hoveredID == child.id,
+                                        guidance: storage.protectionGuidance(for: child.path),
+                                        showShare: showShare,
+                                        sizeColumnWidth: Self.sizeColumnWidth,
+                                        shareColumnWidth: Self.shareColumnWidth,
+                                        trailingSlotWidth: Self.trailingSlotWidth,
+                                        onHoverChanged: { entering in
+                                            withAnimation(WorkbenchMotion.hover(entering: entering, reduceMotion: effectiveReduceMotion)) {
+                                                hoveredID = entering ? child.id : (hoveredID == child.id ? nil : hoveredID)
+                                            }
+                                        },
+                                        onFocus: {
+                                            keyboardFocusedPath = child.path
+                                            onFocus(child)
+                                        },
+                                        onDrillDown: { onDrillDown(child) },
+                                        onAddToWhitelist: { storage.addPathToCleanWhitelist(child.path) },
+                                        onRequestTrash: { onRequestTrash(child) }
+                                    )
+                                    .focused($keyboardFocusedPath, equals: child.path)
+                                    .onChange(of: keyboardFocusedPath) { _, newPath in
+                                        if newPath == child.path { onFocus(child) }
+                                    }
+                                    if idx < visible.count - 1 {
+                                        HairlineDivider().padding(.leading, 36)
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if !showAllChildren && totalCount > Self.defaultLimit {
-                        HairlineDivider()
-                        HStack(spacing: 8) {
-                            Text("Showing \(ByteFormatting.formatCount(visible.count)) of \(ByteFormatting.formatCount(totalCount)) items")
-                                .workbenchCaption(tint: WorkbenchPalette.secondary)
-                            Spacer()
-                            Button("Show All \(ByteFormatting.formatCount(totalCount))") {
-                                showAllChildren = true
+                        if !showAllChildren && totalCount > Self.defaultLimit {
+                            HairlineDivider()
+                            HStack(spacing: 8) {
+                                Text(l10n.tr("已显示 \(visible.count) / \(totalCount) 项", "Showing \(visible.count) of \(totalCount) items"))
+                                    .workbenchCaption(tint: theme.inkSecondary)
+                                Spacer()
+                                Button {
+                                    withAnimation(WorkbenchMotion.disclosure(opening: true, reduceMotion: effectiveReduceMotion)) {
+                                        showAllChildren = true
+                                    }
+                                } label: {
+                                    Text(l10n.tr("展开全部 \(totalCount) 项", "Show All \(totalCount)"))
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .buttonStyle(PrismSoftPillButtonStyle(tone: .primary, horizontalPadding: 9, verticalPadding: 3.5))
                             }
-                            .buttonStyle(.plain)
-                            .workbenchCaption(weight: .semibold, tint: WorkbenchPalette.accentText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(theme.block.opacity(0.5))
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(WorkbenchPalette.surface)
                     }
                 }
             }
-            .background(WorkbenchPalette.canvas)
-            .onChange(of: parent.id) { _, _ in
-                showAllChildren = false
-            }
+            .clipShape(RoundedRectangle(cornerRadius: MeridianMetrics.cardRadius, style: .continuous))
+        }
+        .onChange(of: parent.id) { _, _ in
+            showAllChildren = false
         }
     }
+}
 
-    private func rankedRow(index: Int, child: DiskNode, showShare: Bool) -> some View {
-        let swatches = WorkbenchPalette.treemapSwatches
-        let swatch = swatches[min(index, swatches.count - 1)]
-        let frac = child.fraction(of: parent.sizeBytes)
-        let isFocused = focusedPath == child.path
-        let isHovered = hoveredID == child.id
-        let guidance = storage.protectionGuidance(for: child.path)
-        let isProtected = guidance.isProtected
+/// Isolated ranked directory/file row with `.prismHoverRow`, live chart hover sync,
+/// and a stable trailing action slot (Reveal in Finder + Drill-Down chevron).
+private struct DiskMapRankedRow: View {
+    let child: DiskNode
+    let parentSizeBytes: Int64
+    let swatch: SunburstSwatch
+    let isFocused: Bool
+    let isExternallyHovered: Bool
+    let guidance: ProtectedPathGuidance
+    let showShare: Bool
+    let sizeColumnWidth: CGFloat
+    let shareColumnWidth: CGFloat
+    let trailingSlotWidth: CGFloat
+    let onHoverChanged: (Bool) -> Void
+    let onFocus: () -> Void
+    let onDrillDown: () -> Void
+    let onAddToWhitelist: () -> Void
+    let onRequestTrash: () -> Void
+
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+    @State private var isLocalHovered = false
+
+    private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
+    private var isProtected: Bool { guidance.isProtected }
+
+    var body: some View {
+        let frac = child.fraction(of: parentSizeBytes)
+        let showQuickReveal = (isLocalHovered || isFocused) && !isOffscreenCapture
 
         return HStack(spacing: 8) {
             Circle()
-                .fill(child.isUnreadable ? WorkbenchPalette.amber : swatch.fill)
-                .frame(width: 7, height: 7)
+                .fill(child.isUnreadable ? theme.warningFill : swatch.fill)
+                .frame(width: 7.5, height: 7.5)
 
             Image(systemName: child.isUnreadable ? "lock.slash" : (child.isDirectory ? "folder.fill" : "doc"))
                 .font(.system(size: 12))
-                .foregroundStyle(child.isUnreadable ? WorkbenchPalette.amber : (child.isDirectory ? WorkbenchPalette.secondary : WorkbenchPalette.muted))
+                .foregroundStyle(child.isUnreadable ? theme.warningInk : (child.isDirectory ? theme.inkSecondary : theme.inkTertiary))
                 .frame(width: 15)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 3.5) {
                 HStack(spacing: 4) {
-                    Text(child.name)
-                        .workbenchBody(weight: isFocused ? .semibold : .regular)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    ZStack(alignment: .leading) {
+                        Text(child.name)
+                            .workbenchBody(weight: .semibold)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .hidden()
+                        Text(child.name)
+                            .workbenchBody(weight: isFocused ? .semibold : .medium)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                     if isProtected {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(WorkbenchPalette.amber)
-                            .help(guidance.reason)
-                            .accessibilityLabel("Protected: \(guidance.title)")
+                            .foregroundStyle(theme.warningInk)
+                            .help(L10n.protectionReason(guidance, l10n.resolved))
                     } else if child.isPartiallyReadable {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(WorkbenchPalette.amber)
-                            .help(child.readState.errorSummary ?? "Partially readable")
-                            .accessibilityLabel("Partially readable")
+                            .foregroundStyle(theme.warningInk)
                     }
                 }
                 SegmentedCapacityBar(
-                    totalBytes: max(1, parent.sizeBytes),
+                    totalBytes: max(1, parentSizeBytes),
                     segments: [CapacitySegment(id: child.id, label: child.name, bytes: child.sizeBytes, tint: swatch.fill)],
-                    height: 4
+                    height: 4.5
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(child.isUnreadable ? "No Access" : ByteFormatting.format(child.sizeBytes))
-                .workbenchMonoMetric(.compact, tint: child.isUnreadable ? WorkbenchPalette.amber : WorkbenchPalette.ink)
-                .frame(width: Self.sizeColumnWidth, alignment: .trailing)
+            Text(child.isUnreadable ? l10n.tr("无权限", "No Access") : ByteFormatting.format(child.sizeBytes))
+                .workbenchMonoMetric(.compact, tint: child.isUnreadable ? theme.warningInk : theme.inkPrimary)
+                .frame(width: sizeColumnWidth, alignment: .trailing)
 
             if showShare {
                 Text(child.isUnreadable ? "—" : String(format: "%.1f%%", frac * 100))
                     .workbenchCaption()
-                    .frame(width: Self.shareColumnWidth, alignment: .trailing)
+                    .frame(width: shareColumnWidth, alignment: .trailing)
             }
 
-            Group {
+            // Stable trailing slot: Reveal-in-Finder (fades in on hover/focus) + Drill-Down chevron
+            HStack(spacing: 4) {
+                Button { StoragePathActions.revealInFinder(child.path) } label: {
+                    Image(systemName: "arrow.up.forward.square")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .buttonStyle(PrismIconButtonStyle(size: 22, cornerRadius: 5.5))
+                .opacity(showQuickReveal ? 1 : 0)
+                .allowsHitTesting(showQuickReveal)
+                .animation(WorkbenchMotion.hover(entering: showQuickReveal, reduceMotion: effectiveReduceMotion), value: showQuickReveal)
+                .help(L10n.revealInFinder(l10n.resolved))
+
                 if child.isDirectory && !child.isUnreadable {
-                    Button { onDrillDown(child) } label: {
+                    Button(action: onDrillDown) {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(WorkbenchPalette.secondary)
-                            .frame(width: Self.disclosureWidth, height: 18)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(isLocalHovered || isFocused ? theme.inkPrimary : theme.inkTertiary)
+                            .frame(width: 18, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Drill into \(child.name)")
-                    .accessibilityLabel("Drill into \(child.name)")
+                    .help(l10n.tr("进入 \(child.name)", "Drill Into \(child.name)"))
                 } else {
-                    Color.clear.frame(width: Self.disclosureWidth, height: 18)
+                    Color.clear.frame(width: 18, height: 22)
                 }
             }
+            .frame(width: trailingSlotWidth, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(isFocused ? WorkbenchPalette.selection : (isHovered ? WorkbenchPalette.inset.opacity(0.6) : .clear))
-        .contentShape(Rectangle())
-        .focusable()
-        .focused($keyboardFocusedPath, equals: child.path)
-        .onChange(of: keyboardFocusedPath) { _, newPath in
-            if newPath == child.path {
-                onFocus(child)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .prismHoverRow(
+            isSelected: isFocused,
+            isExternallyHovered: isExternallyHovered,
+            cornerRadius: 0,
+            baseFill: .clear,
+            onHoverChanged: { entering in
+                isLocalHovered = entering
+                onHoverChanged(entering)
             }
-        }
+        )
+        .focusable()
+        .focusEffectDisabled()
         .onKeyPress(.return) {
-            if child.isDirectory && !child.isUnreadable { onDrillDown(child); return .handled }
-            onFocus(child); return .handled
+            if child.isDirectory && !child.isUnreadable { onDrillDown(); return .handled }
+            onFocus(); return .handled
         }
         .onKeyPress(.rightArrow) {
-            if child.isDirectory && !child.isUnreadable { onDrillDown(child); return .handled }
+            if child.isDirectory && !child.isUnreadable { onDrillDown(); return .handled }
             return .ignored
         }
-        .onHover { hovering in hoveredID = hovering ? child.id : nil }
-        .onTapGesture(count: 2) { if child.isDirectory { onDrillDown(child) } }
-        .onTapGesture(count: 1) { onFocus(child) }
+        .onTapGesture(count: 1) {
+            onFocus()
+        }
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                if child.isDirectory && !child.isUnreadable {
+                    onDrillDown()
+                }
+            }
+        )
         .contextMenu {
             if child.isDirectory && !child.isUnreadable {
-                Button("Drill Into \(child.name)") { onDrillDown(child) }
+                Button(l10n.tr("进入 \(child.name)", "Drill Into \(child.name)")) { onDrillDown() }
             }
-            Button("Reveal in Finder") { StoragePathActions.revealInFinder(child.path) }
-            Button("Copy Path") { StoragePathActions.copyPath(child.path) }
+            Button(L10n.revealInFinder(l10n.resolved)) { StoragePathActions.revealInFinder(child.path) }
+            Button(L10n.copyPath(l10n.resolved)) { StoragePathActions.copyPath(child.path) }
             if !isProtected && !child.isUnreadable {
                 Divider()
-                Button("Add to Clean Protection Whitelist") { storage.addPathToCleanWhitelist(child.path) }
-                Button("Move to Trash…", role: .destructive) { onRequestTrash(child) }
+                Button(l10n.tr("加入清理白名单", "Add to Clean Whitelist")) { onAddToWhitelist() }
+                Button(l10n.tr("移至废纸篓…", "Move to Trash…"), role: .destructive) { onRequestTrash() }
             }
         }
     }

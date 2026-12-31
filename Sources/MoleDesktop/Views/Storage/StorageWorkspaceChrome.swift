@@ -2,101 +2,211 @@ import SwiftUI
 import AppKit
 import MoleDesktopCore
 
-/// Shared D1 unified Storage sub-mode header bar (`Caches` · `Installers` · `Build Artifacts` · `Disk Map`).
-/// Rendered once at the top of both `CleanView` and `AnalyzeView` so tab switches never duplicate headers.
-struct StorageSubTabBar<Trailing: View>: View {
-    @Binding var selectedTab: StorageWorkspaceTab
+/// Lightweight tactile press feedback for segmented lens controls.
+private struct LensSegmentPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hoveredTab: StorageWorkspaceTab?
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+
+    func makeBody(configuration: Configuration) -> some View {
+        let reduced = reduceMotion || isOffscreenCapture
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1.0)
+            .animation(WorkbenchMotion.press(reduceMotion: reduced), value: configuration.isPressed)
+    }
+}
+
+/// Subtle tactile dismiss button for tinted feedback banners and receipt cards.
+private struct BannerDismissButtonStyle: ButtonStyle {
+    let size: CGFloat
+    @Environment(\.meridianTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let reduced = reduceMotion || isOffscreenCapture
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+        configuration.label
+            .foregroundStyle(isHovered ? theme.inkPrimary : theme.inkTertiary)
+            .frame(width: size, height: size)
+            .background(
+                shape.fill(
+                    configuration.isPressed
+                        ? theme.inkPrimary.opacity(theme.isDark ? 0.14 : 0.09)
+                        : (isHovered ? theme.inkPrimary.opacity(theme.isDark ? 0.09 : 0.06) : .clear)
+                )
+            )
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.91 : 1.0)
+            .animation(WorkbenchMotion.press(reduceMotion: reduced), value: configuration.isPressed)
+            .animation(WorkbenchMotion.hover(entering: isHovered, reduceMotion: reduced), value: isHovered)
+            .onHover { entering in isHovered = entering }
+    }
+}
+
+/// Top 3-lens segmented pill bar for the `Clean` workspace (Spec §2.3 Stage 2):
+/// System & App Caches · Installers · Build Artifacts.
+struct CleanThreeLensBar<Trailing: View>: View {
+    @Binding var selectedTab: StorageWorkspaceTab
+    let cachesBytes: Int64
+    let installersCount: Int
+    let artifactsCount: Int
     @ViewBuilder let trailing: () -> Trailing
 
-    init(
-        selectedTab: Binding<StorageWorkspaceTab>,
-        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
-    ) {
-        self._selectedTab = selectedTab
-        self.trailing = trailing
-    }
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+    @Namespace private var lensNamespace
+    @State private var hoveredTab: StorageWorkspaceTab?
+
+    private var cleanLenses: [StorageWorkspaceTab] { [.caches, .installers, .buildArtifacts] }
+    private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                ForEach(StorageWorkspaceTab.allCases) { tab in
-                    tabButton(tab)
+            HStack(spacing: 3) {
+                ForEach(cleanLenses) { tab in
+                    lensButton(tab)
                 }
             }
-            .padding(2)
-            .background(
-                WorkbenchPalette.inset,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .padding(3)
+            .background(theme.block, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(theme.cardOpticalStroke, lineWidth: 0.75)
             )
 
             Spacer(minLength: 8)
             trailing()
         }
-        .padding(.horizontal, 16)
-        .frame(height: WorkbenchMetrics.toolbarHeight)
-        .background(WorkbenchPalette.surface)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(theme.page)
+        .onDisappear {
+            hoveredTab = nil
+        }
     }
 
-    private func tabButton(_ tab: StorageWorkspaceTab) -> some View {
+    private func lensButton(_ tab: StorageWorkspaceTab) -> some View {
         let isSelected = selectedTab == tab
         let isHovered = hoveredTab == tab
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+        let activeFill = theme.isDark ? theme.inset : theme.card
 
         return Button {
-            selectedTab = tab
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 11.5, weight: .medium))
-                Text(tab.title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .lineLimit(1)
+            withAnimation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion)) {
+                selectedTab = tab
             }
-            .foregroundStyle(isSelected ? WorkbenchPalette.accentText : WorkbenchPalette.secondary)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? theme.primaryInk : (isHovered ? theme.inkPrimary : theme.inkSecondary))
+                    .frame(width: 14, height: 14)
+
+                ZStack {
+                    Text(lensTitle(tab))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .hidden()
+                    Text(lensTitle(tab))
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? theme.inkPrimary : (isHovered ? theme.inkPrimary : theme.inkSecondary))
+                        .lineLimit(1)
+                }
+
+                if let badge = lensBadge(tab) {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(isSelected ? theme.primaryInk : theme.inkTertiary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .frame(minWidth: tab == .caches ? 44 : 24)
+                        .background(isSelected ? theme.primarySoft : theme.inset, in: Capsule(style: .continuous))
+                        .transition(effectiveReduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                }
+            }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                isSelected ? WorkbenchPalette.canvas : (isHovered ? WorkbenchPalette.surface.opacity(0.6) : .clear),
-                in: shape
-            )
-            .contentShape(Rectangle())
+            .frame(height: 26)
+            .background {
+                if isSelected {
+                    shape
+                        .fill(activeFill)
+                        .overlay(shape.strokeBorder(theme.cardOpticalStroke, lineWidth: 0.75))
+                        .shadow(color: .black.opacity(theme.isDark ? 0.22 : 0.055), radius: 3.5, x: 0, y: 1.5)
+                        .matchedGeometryEffect(id: "cleanLensActivePill", in: lensNamespace)
+                } else if isHovered {
+                    shape.fill(theme.hoverFill)
+                }
+            }
+            .contentShape(shape)
+            .animation(WorkbenchMotion.dataMeter(reduceMotion: effectiveReduceMotion), value: lensBadge(tab))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LensSegmentPressStyle())
         .onHover { hovering in
-            withAnimation(WorkbenchMotion.hover(entering: hovering, reduceMotion: reduceMotion)) {
+            withAnimation(WorkbenchMotion.hover(entering: hovering, reduceMotion: effectiveReduceMotion)) {
                 hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
             }
         }
-        .help(tab.directShortcutDisplay.map { "\(tab.title) (\($0))" } ?? tab.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func lensTitle(_ tab: StorageWorkspaceTab) -> String {
+        switch tab {
+        case .caches: return l10n.tr("系统与应用缓存", "System & App Caches")
+        case .installers: return l10n.tr("安装包", "Installers")
+        case .buildArtifacts: return l10n.tr("项目构建产物", "Build Artifacts")
+        case .diskMap: return L10n.navDisk(l10n.resolved)
+        }
+    }
+
+    private func lensBadge(_ tab: StorageWorkspaceTab) -> String? {
+        switch tab {
+        case .caches:
+            guard cachesBytes > 0 else { return nil }
+            return cachesBytes < 100_000_000
+                ? ByteFormatting.format(cachesBytes)
+                : ByteFormatting.formatCompactGB(cachesBytes)
+        case .installers: return installersCount > 0 ? "\(installersCount)" : nil
+        case .buildArtifacts: return artifactsCount > 0 ? "\(artifactsCount)" : nil
+        case .diskMap: return nil
+        }
     }
 }
 
-/// Non-silent structured feedback banner powered by `WorkbenchFeedbackBanner` & `WorkbenchPalette`.
-/// Supports expandable full list of partial failure reasons with capped scrollable height (`R3-08`, `R3-14`).
+/// Non-silent structured feedback banner powered by Meridian theme tokens (`R3-08`, `R3-14`).
 struct StorageFeedbackBannerView: View {
     let banner: WorkbenchFeedbackBanner
     let onDismiss: () -> Void
 
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var showAllDetails = false
 
-    private var tone: (icon: String, fg: Color, bg: Color) {
+    private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
+
+    private var tone: (icon: String, fg: Color, bg: Color, pillTone: WorkbenchStatusTone) {
         switch banner.tone {
         case .success:
-            return ("checkmark.circle.fill", WorkbenchPalette.accentText, WorkbenchPalette.accentSoft)
+            return ("checkmark.circle.fill", theme.successInk, theme.successSoft, .healthy)
         case .warning:
-            return ("exclamationmark.triangle.fill", WorkbenchPalette.amber, WorkbenchPalette.amberSoft)
+            return ("exclamationmark.triangle.fill", theme.warningInk, theme.warningSoft, .caution)
         case .error:
-            return ("xmark.octagon.fill", WorkbenchPalette.coral, WorkbenchPalette.coralSoft)
+            return ("xmark.octagon.fill", theme.dangerInk, theme.dangerSoft, .danger)
         case .info:
-            return ("info.circle.fill", WorkbenchPalette.secondary, WorkbenchPalette.inset)
+            return ("info.circle.fill", theme.inkSecondary, theme.block, .neutral)
         }
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let hasMultipleDetails = banner.details.count > 1
 
         VStack(alignment: .leading, spacing: 6) {
@@ -108,11 +218,11 @@ struct StorageFeedbackBannerView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(banner.message)
-                        .workbenchBody(weight: .medium)
+                        .workbenchBody(weight: .semibold)
                         .fixedSize(horizontal: false, vertical: true)
                     if let detail = banner.detail, !detail.isEmpty, !showAllDetails {
                         Text(detail)
-                            .workbenchCaption(tint: WorkbenchPalette.secondary)
+                            .workbenchCaption(tint: theme.inkSecondary)
                             .lineLimit(2)
                     }
                 }
@@ -120,23 +230,27 @@ struct StorageFeedbackBannerView: View {
                 Spacer(minLength: 8)
 
                 if hasMultipleDetails {
-                    Button(showAllDetails ? "Hide Details" : "Show All (\(banner.details.count))") {
-                        showAllDetails.toggle()
+                    Button {
+                        withAnimation(WorkbenchMotion.disclosure(opening: !showAllDetails, reduceMotion: effectiveReduceMotion)) {
+                            showAllDetails.toggle()
+                        }
+                    } label: {
+                        Text(
+                            showAllDetails
+                                ? l10n.tr("收起明细", "Hide Details")
+                                : l10n.tr("查看全部 (\(banner.details.count))", "Show All (\(banner.details.count))")
+                        )
+                        .font(.system(size: 11, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tone.fg)
+                    .buttonStyle(PrismSoftPillButtonStyle(tone: tone.pillTone, horizontalPadding: 8, verticalPadding: 3))
                 }
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(WorkbenchPalette.muted)
-                        .frame(width: 20, height: 20)
                 }
-                .buttonStyle(.plain)
-                .help("Dismiss receipt")
-                .accessibilityLabel("Dismiss message")
+                .buttonStyle(BannerDismissButtonStyle(size: 22))
+                .help(L10n.close(l10n.resolved))
             }
 
             if showAllDetails && !banner.details.isEmpty {
@@ -148,7 +262,7 @@ struct StorageFeedbackBannerView: View {
                                     .workbenchCaption(weight: .semibold, tint: tone.fg)
                                     .frame(width: 20, alignment: .trailing)
                                 Text(reason)
-                                    .workbenchCaption(tint: WorkbenchPalette.ink)
+                                    .workbenchCaption(tint: theme.inkPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -157,18 +271,18 @@ struct StorageFeedbackBannerView: View {
                 }
                 .frame(maxHeight: 116)
                 .padding(.top, 2)
+                .transition(effectiveReduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(tone.bg, in: shape)
-        .overlay(shape.strokeBorder(tone.fg.opacity(0.3), lineWidth: 1))
+        .overlay(shape.strokeBorder(tone.fg.opacity(0.28), lineWidth: 1))
+        .clipped()
     }
 }
 
 /// Independent persistent Trash execution receipt consumer (`R3-08`).
-/// Directly displays `lastTrashReport` & `lastTrashPlanID` (moved, pre-blocked/failed, and cancelled/unprocessed
-/// entries) independently of summary banners and automatic post-Trash rescans.
 struct StorageLastTrashReceiptView: View {
     let planID: UUID?
     let source: CleanPlanSource?
@@ -177,61 +291,82 @@ struct StorageLastTrashReceiptView: View {
     let unprocessedPaths: [String]
     let onDismiss: () -> Void
 
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
     @State private var isExpanded = false
+
+    private var effectiveReduceMotion: Bool { reduceMotion || isOffscreenCapture }
 
     private var shortPlanTag: String {
         planID.map { String($0.uuidString.prefix(8)) } ?? "Receipt"
     }
 
     private var toneColor: Color {
-        if !report.failureReasons.isEmpty || wasCancelled {
-            return WorkbenchPalette.amber
-        }
-        return WorkbenchPalette.accentText
+        (!report.failureReasons.isEmpty || wasCancelled) ? theme.warningInk : theme.successInk
+    }
+
+    private var pillTone: WorkbenchStatusTone {
+        (!report.failureReasons.isEmpty || wasCancelled) ? .caution : .healthy
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let trashedItems = report.outcomes.filter(\.didMoveToTrash)
         let failedReasons = report.failureReasons
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: failedReasons.isEmpty && !wasCancelled ? "doc.text.magnifyingglass" : "exclamationmark.bubble.fill")
+                Image(systemName: failedReasons.isEmpty && !wasCancelled ? "checkmark.seal.fill" : "exclamationmark.bubble.fill")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(toneColor)
 
-                Text("Last Trash Receipt · \(source?.rawValue ?? "Storage") #\(shortPlanTag)")
-                    .workbenchCaption(weight: .semibold, tint: WorkbenchPalette.ink)
+                Text(l10n.tr("清理回执 #\(shortPlanTag)", "Trash Receipt #\(shortPlanTag)"))
+                    .workbenchCaption(weight: .semibold, tint: theme.inkPrimary)
 
-                Text("Moved \(trashedItems.count) (\(ByteFormatting.format(report.freedBytes)))")
-                    .workbenchCaption(weight: .medium, tint: WorkbenchPalette.secondary)
+                Text(
+                    l10n.tr(
+                        "已移至废纸篓 \(trashedItems.count) 项（释放 \(ByteFormatting.format(report.freedBytes))）",
+                        "Moved \(trashedItems.count) (\(ByteFormatting.format(report.freedBytes)))"
+                    )
+                )
+                .workbenchCaption(weight: .medium, tint: theme.inkSecondary)
+                .contentTransition(.numericText())
 
                 if !failedReasons.isEmpty {
-                    SemanticStatusPill("\(failedReasons.count) Blocked/Failed", systemImage: "exclamationmark.triangle.fill", tone: .caution)
+                    SemanticStatusPill(
+                        l10n.tr("\(failedReasons.count) 项安全拦截", "\(failedReasons.count) Blocked"),
+                        systemImage: "exclamationmark.triangle.fill",
+                        tone: .caution
+                    )
                 }
                 if wasCancelled && !unprocessedPaths.isEmpty {
-                    SemanticStatusPill("\(unprocessedPaths.count) Unprocessed", systemImage: "stop.circle", tone: .neutral)
+                    SemanticStatusPill(
+                        l10n.tr("\(unprocessedPaths.count) 项未处理", "\(unprocessedPaths.count) Skipped"),
+                        systemImage: "stop.circle",
+                        tone: .neutral
+                    )
                 }
 
                 Spacer(minLength: 8)
 
-                Button(isExpanded ? "Hide Receipt" : "Inspect Receipt") {
-                    isExpanded.toggle()
+                Button {
+                    withAnimation(WorkbenchMotion.disclosure(opening: !isExpanded, reduceMotion: effectiveReduceMotion)) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    Text(isExpanded ? l10n.tr("收起回执", "Hide") : l10n.tr("查看明细", "Details"))
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(toneColor)
+                .buttonStyle(PrismSoftPillButtonStyle(tone: pillTone, horizontalPadding: 8, verticalPadding: 3))
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(WorkbenchPalette.muted)
-                        .frame(width: 18, height: 18)
                 }
-                .buttonStyle(.plain)
-                .help("Dismiss receipt details")
-                .accessibilityLabel("Dismiss last trash receipt")
+                .buttonStyle(BannerDismissButtonStyle(size: 20))
+                .help(L10n.close(l10n.resolved))
             }
 
             if isExpanded {
@@ -239,30 +374,27 @@ struct StorageLastTrashReceiptView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(trashedItems.enumerated()), id: \.offset) { _, outcome in
                             HStack(spacing: 6) {
-                                Text("Moved")
-                                    .workbenchCaption(weight: .semibold, tint: WorkbenchPalette.accentText)
-                                    .frame(width: 58, alignment: .leading)
-                                Text(outcome.path)
-                                    .workbenchPath(lineLimit: 1)
+                                Text(l10n.tr("已移除", "Moved"))
+                                    .workbenchCaption(weight: .semibold, tint: theme.successInk)
+                                    .frame(width: 54, alignment: .leading)
+                                Text(outcome.path).workbenchPath(lineLimit: 1)
                             }
                         }
                         ForEach(Array(failedReasons.enumerated()), id: \.offset) { _, reason in
                             HStack(alignment: .top, spacing: 6) {
-                                Text("Blocked")
-                                    .workbenchCaption(weight: .semibold, tint: WorkbenchPalette.amber)
-                                    .frame(width: 58, alignment: .leading)
-                                Text(reason)
-                                    .workbenchCaption(tint: WorkbenchPalette.ink)
+                                Text(l10n.tr("已拦截", "Blocked"))
+                                    .workbenchCaption(weight: .semibold, tint: theme.warningInk)
+                                    .frame(width: 54, alignment: .leading)
+                                Text(reason).workbenchCaption(tint: theme.inkPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         ForEach(Array(unprocessedPaths.enumerated()), id: \.offset) { _, path in
                             HStack(spacing: 6) {
-                                Text("Skipped")
-                                    .workbenchCaption(weight: .semibold, tint: WorkbenchPalette.secondary)
-                                    .frame(width: 58, alignment: .leading)
-                                Text(path)
-                                    .workbenchPath(lineLimit: 1)
+                                Text(l10n.tr("已跳过", "Skipped"))
+                                    .workbenchCaption(weight: .semibold, tint: theme.inkSecondary)
+                                    .frame(width: 54, alignment: .leading)
+                                Text(path).workbenchPath(lineLimit: 1)
                             }
                         }
                     }
@@ -270,12 +402,14 @@ struct StorageLastTrashReceiptView: View {
                 }
                 .frame(maxHeight: 120)
                 .padding(.top, 2)
+                .transition(effectiveReduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(WorkbenchPalette.surface, in: shape)
-        .overlay(shape.strokeBorder(WorkbenchPalette.hairlineSubtle, lineWidth: 1))
+        .padding(.vertical, 8)
+        .background(theme.card, in: shape)
+        .overlay(shape.strokeBorder(theme.cardOpticalStroke, lineWidth: 1))
+        .clipped()
     }
 }
 

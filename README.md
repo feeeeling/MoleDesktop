@@ -4,26 +4,28 @@
   <strong>English</strong> | <a href="README_ZH.md">简体中文</a>
 </p>
 
-<img src="docs/assets/app-icon.png" alt="MoleDesktop Icon" width="108" height="108" />
+<img src="docs/assets/app-icon.png" alt="MoleDesktop v1.1 Obsidian Icon" width="112" height="112" />
 
-# MoleDesktop
+# MoleDesktop v1.1
 
-*A native macOS 14+ SwiftUI workbench for the free, open-source Mole CLI — Quiet at first glance, precise on inspection, transparent before execution.*
+*Meridian × Prism — A native macOS 14+ SwiftUI studio for the open-source Mole engine. Zero-dependency install, OKLCH dynamic themes, instant bilingual switching, and Trash-first filesystem safety.*
 
 <p>
+  <img src="https://img.shields.io/badge/Version-v1.1.0-0D7A5F?style=flat-square" alt="Version v1.1.0" />
   <img src="https://img.shields.io/badge/macOS-14.0%2B-192127?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
-  <img src="https://img.shields.io/badge/Swift_6-%26_SwiftUI-006649?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & SwiftUI" />
+  <img src="https://img.shields.io/badge/Swift_6-%26_SwiftUI-0D7A5F?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & SwiftUI" />
   <img src="https://img.shields.io/badge/Apple_Silicon-arm64-414E57?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon arm64" />
-  <a href="https://github.com/tw93/Mole"><img src="https://img.shields.io/badge/Powered_by-tw93%2FMole-007452?style=flat-square&logo=github&logoColor=white" alt="Powered by tw93/Mole" /></a>
+  <a href="https://github.com/tw93/Mole"><img src="https://img.shields.io/badge/Built--in_Engine-tw93%2FMole-0E7490?style=flat-square&logo=github&logoColor=white" alt="Built-in Engine tw93/Mole" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-536774?style=flat-square" alt="GPL-3.0-or-later" /></a>
 </p>
 
 <p>
-  <a href="#why-moledesktop">Philosophy</a> &nbsp;·&nbsp;
-  <a href="#core-workspaces--screenshots">Workspaces</a> &nbsp;·&nbsp;
+  <a href="#quick-install">Quick Install</a> &nbsp;·&nbsp;
+  <a href="#whats-new-in-v11-meridian--prism">What's New in v1.1</a> &nbsp;·&nbsp;
+  <a href="#core-workspaces--gallery">Workspaces</a> &nbsp;·&nbsp;
+  <a href="#dynamic-themes-oklch-prism-engine">Dynamic Themes</a> &nbsp;·&nbsp;
   <a href="#safety-first-architecture">Safety</a> &nbsp;·&nbsp;
   <a href="#keyboard-shortcuts">Shortcuts</a> &nbsp;·&nbsp;
-  <a href="#installation--requirements">Installation</a> &nbsp;·&nbsp;
   <a href="#architecture--credits">Architecture</a>
 </p>
 
@@ -32,131 +34,174 @@
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/hero-home-light.jpg" alt="MoleDesktop Home Workspace — Light Appearance" />
+      <img src="docs/assets/hero-home-light-en.jpg" alt="MoleDesktop v1.1 Overview — Light Appearance (English)" />
     </td>
     <td width="50%">
-      <img src="docs/assets/hero-home-dark.jpg" alt="MoleDesktop Home Workspace — Dark Appearance" />
+      <img src="docs/assets/hero-home-dark-en.jpg" alt="MoleDesktop v1.1 Overview — Dark Appearance (English)" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Home · Light Appearance</strong> — Closed-sum volume bar, P/E core load &amp; aligned process table</sub></td>
-    <td align="center"><sub><strong>Home · Dark Appearance</strong> — Cool graphite surfaces with calibrated WCAG AA contrast</sub></td>
+    <td align="center"><sub><strong>Overview · Light (Botanical Emerald × Tinted)</strong> — 240° Health Meridian Gauge, Storage Horizon &amp; 8P+4E core load</sub></td>
+    <td align="center"><sub><strong>Overview · Dark (Botanical Emerald × Tinted)</strong> — Luminance-stepped OKLCH dark surfaces with WCAG AA/AAA contrast</sub></td>
   </tr>
 </table>
 
 ---
 
-## Why MoleDesktop
+## Quick Install
 
-[**tw93/Mole**](https://github.com/tw93/Mole) is one of the cleanest, most capable open-source maintenance CLIs on macOS. Yet many Mac users either hesitate to run cleanup commands in a terminal or end up paying for bloated commercial utilities filled with neon gauges, alarmist badges, background daemons, and opaque "one-click boost" buttons.
+**MoleDesktop v1.1.0 bundles the open-source [Mole CLI](https://github.com/tw93/Mole) engine directly inside the app bundle** (`GPL-3.0-or-later`) — no pre-installed CLI or Homebrew required. If you already have `mole` installed via Homebrew, MoleDesktop automatically prefers your system CLI when available.
 
-**MoleDesktop** brings a commercial-grade native macOS workbench experience to the free Mole CLI — completely open-source and free of telemetry:
+### 1. One-Line Installer (Recommended — Zero Prerequisites)
 
-- **Quiet at First Glance** — Cool graphite neutrals, hairline structure, zero web views or Electron runtime (`~12 MB` app bundle), and a single restrained emerald accent reserved strictly for actionable or healthy states.
-- **Precise on Inspection** — Tabular monospaced numerals across every byte count, PID, rate, and percentage; progressive category disclosure paired with a collapsible macOS Inspector (`⌘⌥I`) for exact path verification.
-- **Transparent Before Execution** — Every cleanup, uninstallation, disk action, and system maintenance run starts as a read-only preview and commits through an immutable, identity-verified execution plan.
+No Homebrew, no pre-installing `mole`, and no manual `xattr` quarantine command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/feeeeling/MoleDesktop/main/scripts/install.sh | bash
+```
+
+> Verifies SHA-256 automatically, mounts the signed `.dmg`, installs `MoleDesktop.app` into `/Applications`, and clears `com.apple.quarantine` in one step. Preview first with `--dry-run`.
+
+### 2. Homebrew Cask (One-Line Install & Auto Updates)
+
+```bash
+brew install --cask feeeeling/tap/moledesktop
+```
+
+### 3. Standard Drag-to-Install `.dmg` Disk Image
+
+1. Download **`MoleDesktop-1.1.0-arm64.dmg`** from **GitHub Releases** (includes built-in Mole CLI engine).
+2. *(Optional)* Verify the SHA-256 checksum:
+
+   ```bash
+   shasum -a 256 MoleDesktop-1.1.0-arm64.dmg
+   # Expected: a1b36be937ccab3d435497a815abd4351c8b8ffa67f0f9b4c8eaefc27887068d
+   ```
+
+3. Open the `.dmg` and drag **`MoleDesktop.app`** into **Applications**.
+4. **First-launch note for ad-hoc signed open-source builds**: Right-click → **Open** in Finder, or run once:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MoleDesktop.app && open -a MoleDesktop
+   ```
+
+### 4. Build & Verify from Source
+
+Requires **macOS 14.0+ (Sonoma)** and Swift 5.10 / Swift 6 toolchain (`xcode-select --install`):
+
+```bash
+# Run all 70 isolated unit tests (OKLCH contrast, L10n, hover engine, TOCTOU guards, whitelists & plans)
+swift test
+
+# Build & ad-hoc sign Release app bundle -> dist/MoleDesktop.app
+APP_VERSION=1.1.0 ./scripts/build-app.sh
+
+# Build drag-to-install Retina DMG + SHA-256 -> dist/MoleDesktop-1.1.0-arm64.dmg
+APP_VERSION=1.1.0 ./scripts/build-dmg.sh
+```
 
 ---
 
-## Core Workspaces & Screenshots
+## What's New in v1.1 (Meridian × Prism)
 
-MoleDesktop organizes 58 system capabilities into **four task workspaces** along an `84pt` compact navigation rail, paired with a native macOS `Settings` scene, a lightweight **Menu Bar HUD**, and a keyboard-first **Command Palette** (`⌘K`).
+- **Seamless De-Sidebarred Studio Canvas**: A borderless `52pt` floating-capsule top bar (`Overview / Clean / Disk / Apps / Care`) merges directly into the tinted page canvas with zero hard edge-to-edge rules, freeing 100% of the `1120 × 740` horizontal stage.
+- **Zero-Layout-Shift Interaction & macOS 27 Native Alignment**: Eliminates micro layout jitter across all interactive rows and controls, introduces an AppKit single-active mutually-exclusive hover engine (`PrismHoverRegistry`) with clean window/menu teardown, and aligns macOS 27 window traffic lights precisely to the `52pt` top-bar vertical axis.
+- **OKLCH Dynamic Theme Engine (`6 × 4 × 3`)**: Inspired by `prism_ui`, every surface uses a calibrated 4-tier OKLCH luminance ladder (`Page → Card → Block → Inset`) across **6 botanical seed colors** (`Botanical Emerald`, `Nordic Cobalt`, `Warm Amber`, `Deep Sea Teal`, `Twilight Indigo`, `Rose Terracotta`), **4 color styles** (`Tinted`, `Vivid`, `Soft`, `Monochrome`), and **Auto / Light / Dark** modes — with all 48 palettes verified by unit tests against WCAG AA/AAA contrast rules and automatic warning-hue collision avoidance.
+- **Zero-Restart Bilingual UI (`简体中文 / English`)**: Switch between System, Simplified Chinese, and English live inside Settings or `⌘K` without restarting.
+- **Embedded Main-Window Settings (`⌘,` / `⌘6`)**: No tiny secondary pop-up window — Settings opens natively inside the spacious `1120 × 740` workbench with a floating `220pt` frosted navigation island, so every theme, color style, and language toggle updates the top bar and canvas live in place.
+- **Dual-Ring Concentric Sunburst + Treemap**: Visual disk analysis upgraded with an interactive dual-ring Sunburst chart alongside six-tier Treemap and D3 Protected Directory guidance.
+- **Sculpted Obsidian & Porcelain App Icons**: Minimalist optical-dial icon design echoing the 240° Health Meridian Gauge, switchable live in Settings between Obsidian Emerald and Warm Porcelain.
 
-### 1. Home (`⌘1`) — System Overview & Apple Silicon Telemetry
+---
 
-Surfaces real-time machine health without visual alarmism:
-- **Closed-Sum Storage Band**: Reconciles `Used + Reclaimable + Available = Volume Capacity` with APFS / SMART status and current Trash footprint.
-- **Compute & Memory**: Rolling sparklines, Apple Silicon Performance (`P`) and Efficiency (`E`) per-core utilization bars, GPU load, memory pressure, cached memory, and swap usage.
-- **I/O, Power & Processes**: Network RX/TX throughput, active proxy indicator, Disk Read/Write rates, battery cycle/thermal telemetry, and a pixel-aligned Top 5 Processes table.
+## Core Workspaces & Gallery
 
-### 2. Storage (`⌘2` / `⌘5`) — Caches, Installers, Build Artifacts & Disk Map
+### 1. Overview (`⌘1`) & Clean (`⌘2`)
 
-Consolidates every storage reclamation workflow under a single segmented workspace:
-- **Caches (`⌘2`)**: Runs read-only previews and expands one active category at a time by default so hundreds of paths never overwhelm the viewport. Inspect exact paths in the right Inspector, reveal items in Finder, or add paths directly to the Clean Protection Whitelist.
-- **Installers & Build Artifacts**: Locates leftover `.dmg`, `.pkg`, `.iso`, `.xip`, and `.zip` archives with physical inode overlap deduplication, and scans project roots for regenerable build directories (`node_modules`, `.build`, `target`, `DerivedData`, `.venv`, `dist`).
-- **Disk Map (`⌘5`)**: Horizontal three-column analyzer pairing an interactive six-tier **Treemap** (or **Donut** chart) with a proportional directory ranking table and a Folder Inspector equipped with protected-directory drill-down guidance.
+- **Overview (`⌘1`)**: Pairs the **240° Health Meridian Gauge**, closed-sum **Storage Horizon Bar**, Apple Silicon **8P+4E Per-Core Equalizer**, Unified Memory well, 4-card Environment Telemetry Ribbon (Disk I/O, Network & Proxy, Battery, Thermal), Top 5 Processes, and System Care snapshot.
+- **Clean (`⌘2`)**: Three lenses (**System & App Caches**, **Installers**, **Build Artifacts**) with proportional category bars, home-abbreviated (`~/`) path rows, a collapsible right-hand **Path Safety Inspector** (`⌘⌥I`), and a floating frosted **SafeCollectorBar**.
+
+### 2. Disk (`⌘3`), Apps (`⌘4`) & Care (`⌘5`)
+
+- **Disk (`⌘3`)**: Interactive **Concentric Sunburst** & **Treemap** explorer with directory breadcrumbs, preset folders, ranked folder breakdown, and non-destructive drill-down guidance for protected roots (`~/Library`, SIP paths).
+- **Apps (`⌘4`)**: Dual-color **App Bundle vs. Library Data** split gauge, confidence-tiered associated files (`Exact` / `Shared` / `Heuristic` — only `Exact` items are preselected), clear selection presets (`Select App + Leftovers` vs. `Select Leftovers Only`), and **Startup Items Radar** pinning orphaned `LaunchAgents` to the top.
+- **Care (`⌘5`)**: Plain-language read-only health diagnosis across standard maintenance checks (DNS, LaunchServices, QuickLook, Spotlight, SQLite compaction) with automatic lock deferral while Mail, Safari, or Messages are open.
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/storage-caches-light.jpg" alt="Storage Caches Workspace" />
+      <img src="docs/assets/storage-caches-light.jpg" alt="Clean Workspace — Caches & Path Safety Inspector" />
     </td>
     <td width="50%">
-      <img src="docs/assets/storage-diskmap-light.jpg" alt="Storage Disk Map Workspace" />
+      <img src="docs/assets/storage-diskmap-light.jpg" alt="Disk Workspace — Concentric Sunburst & Protected Inspector" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Storage · Caches</strong> — Progressive category disclosure &amp; right-hand Path Inspector</sub></td>
-    <td align="center"><sub><strong>Storage · Disk Map</strong> — Six-tier constant-ink Treemap &amp; Protected Directory guidance</sub></td>
+    <td align="center"><sub><strong>Clean (⌘2)</strong> — Category proportion bar, ~/ path folding &amp; floating SafeCollectorBar</sub></td>
+    <td align="center"><sub><strong>Disk (⌘3)</strong> — Dual-ring Concentric Sunburst &amp; D3 Protected Directory guidance</sub></td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/software-uninstall-light.jpg" alt="Apps Workspace — Bundle vs Library Split Gauge" />
+    </td>
+    <td width="50%">
+      <img src="docs/assets/maintenance-light.jpg" alt="Care Workspace — Read-Only Diagnosis & Database Lock Deferral" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><strong>Apps (⌘4)</strong> — Bundle/Leftover split gauge &amp; confidence-tiered path checklist</sub></td>
+    <td align="center"><sub><strong>Care (⌘5)</strong> — Plain-language diagnosis &amp; live SQLite app-lock deferral</sub></td>
   </tr>
 </table>
 
-### 3. Software (`⌘3`) & Maintenance (`⌘4`)
-
-- **Software · Applications (`⌘3`)**: Audits `/Applications` and `~/Applications` with a scaled App-vs-Leftovers ratio bar and asynchronous 10-category `~/Library` discovery. Associated paths are classified into `Exact`, `Shared`, and `Heuristic` matches — **only `Exact` paths are preselected**, preventing accidental removal of shared vendor suites or similarly named folders. Supports both **Remove Leftovers Only** and **Uninstall App & Leftovers**.
-- **Software · Launch Items**: Audits user and global `LaunchAgents` property lists, pinning orphan items with missing or non-executable target binaries to the top.
-- **Maintenance (`⌘4`)**: Previews system optimizations (QuickLook/Icon Services cache resets, DNS flush, SQLite vacuuming) in plain language, automatically deferring database tasks while Mail, Safari, or Messages are running.
+### 3. Embedded Settings (`⌘,`), Menu Bar HUD & Command Palette (`⌘K`)
 
 <table>
   <tr>
-    <td width="50%">
-      <img src="docs/assets/software-uninstall-light.jpg" alt="Software Uninstall Workspace" />
+    <td width="64%">
+      <img src="docs/assets/settings-native-light.jpg" alt="Embedded Studio Settings — Appearance & Theme" />
     </td>
-    <td width="50%">
-      <img src="docs/assets/maintenance-light.jpg" alt="Maintenance Workspace" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><sub><strong>Software · Applications</strong> — Scaled residual bars &amp; Exact / Shared / Heuristic path scoping</sub></td>
-    <td align="center"><sub><strong>Maintenance</strong> — Structured read-only check preview &amp; live app-lock deferral</sub></td>
-  </tr>
-</table>
-
-### 4. Native Settings (`⌘,`), Menu Bar HUD & Command Palette (`⌘K`)
-
-- **Native macOS Settings (`⌘,` / `⌘6`)**: Five standard tabs (`General`, `Menu Bar`, `Protection & Scan`, `History`, `About`) built with `.formStyle(.grouped)`. Strictly separates **Clean Protection Whitelist**, **Maintenance Protection Whitelist**, and **Software Uninstall Protection Whitelist** from **Project Scan Roots**.
-- **Menu Bar HUD**: Closing the main window (`⌘W`) leaves a silent menu bar readout with CPU/Memory/Disk bars, Quick Clean preview launch, timed **Keep Screen On** (`30m` / `1h` / `2h` / `∞` via IOKit display sleep assertions), and multi-display **Clean Screen** mode for wiping physical displays and keyboards safely.
-- **Command Palette (`⌘K`)**: Instant keyboard navigation across all primary workspaces, sub-scopes, and maintenance actions.
-
-<table>
-  <tr>
-    <td width="52%">
-      <img src="docs/assets/settings-native-light.jpg" alt="Native macOS Settings Window" />
-    </td>
-    <td width="24%">
-      <img src="docs/assets/menubar-hud.jpg" alt="Menu Bar HUD Light" />
-    </td>
-    <td width="24%">
+    <td width="36%">
       <img src="docs/assets/menubar-hud-dark.jpg" alt="Menu Bar HUD Dark" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Native Settings</strong> — Isolated whitelists vs. project scan roots</sub></td>
-    <td colspan="2" align="center"><sub><strong>Menu Bar HUD (Light &amp; Dark)</strong> — Telemetry, Keep Screen On &amp; Clean Screen</sub></td>
+    <td align="center"><sub><strong>Embedded Settings (⌘,)</strong> — Floating frosted sidebar island, live miniature preview &amp; 6×4 theme studio</sub></td>
+    <td align="center"><sub><strong>Menu Bar HUD</strong> — Live triad metrics, timed Keep Screen On &amp; Clean Screen</sub></td>
   </tr>
 </table>
 
 <div align="center">
-  <img src="docs/assets/command-palette-dark.jpg" alt="Command Palette Overlay" width="82%" />
+  <img src="docs/assets/command-palette-dark.jpg" alt="Command Palette Overlay (⌘K)" width="84%" />
   <br />
-  <sub><strong>Command Palette (⌘K)</strong> — Keyboard-first workspace switching &amp; action dispatch</sub>
+  <sub><strong>Command Palette (⌘K)</strong> — Frosted keyboard-first navigation, instant language toggle &amp; action dispatch</sub>
+</div>
+
+---
+
+## Dynamic Themes (OKLCH Prism Engine)
+
+<div align="center">
+  <img src="docs/assets/themes-showcase.jpg" alt="MoleDesktop v1.1 4-Theme Matrix Showcase" width="96%" />
+  <br />
+  <sub><strong>OKLCH Dynamic Theme Matrix</strong> — Nordic Cobalt Vivid · Warm Amber Soft (with warning-hue separation) · Twilight Indigo Tinted Dark · Pure Monochrome Dark</sub>
 </div>
 
 ---
 
 ## Safety-First Architecture
 
-MoleDesktop treats filesystem mutation as a transactional contract rather than a shell string pipe:
+MoleDesktop treats every filesystem mutation as a verified transaction rather than a raw shell pipe:
 
 | Safeguard | Engineering Mechanism |
 | :--- | :--- |
-| **Dry-Run Preview First** | Caches, Installers, Build Artifacts, Uninstall, and Maintenance always execute read-only `--dry-run` discovery first. Inspection never mutates user files. |
-| **Trash-First Recoverability** | Standard cleanup, Disk Map removal, and app uninstallation move files to macOS Trash via `FileManager.trashItem`. Non-Trash engine execution (`Deep Clean…`) is isolated behind an explicit secondary destructive sheet. |
-| **Immutable Execution Plans** | Confirmed selections are frozen into value-type plans (`CleanExecutionPlan`, `UninstallExecutionPlan`, `MaintenanceExecutionPlan`) bound to scan generation tokens so concurrent rescans or active search filters cannot alter the commit set. |
-| **TOCTOU File Identity Verification** | Every scanned target records a `FileIdentitySnapshot` (device ID, inode, modification timestamp, file type). Immediately prior to Trash movement, `PathSafetyGuard` re-verifies identity and aborts on late file swaps, symlink redirections, or missing snapshots. |
-| **Fail-Closed Whitelists** | Evaluates both `~` and `$HOME` path rules across `~/.config/mole/whitelist`, `~/.config/mole/whitelist_optimize`, and the isolated Software Uninstall Protection Whitelist. Preserves upstream format-2 metadata sentinels (`FINDER_METADATA`, `DS_STORE`) and fails closed if a whitelist file cannot be parsed. |
-| **Protected Directory Guidance (D3)** | Selecting system or protected parent directories (such as `~/Library` or SIP paths) renders `ProtectedDirectoryBanner`, disabling whole-folder deletion while offering one-click **Drill Into Subdirectories** and **Reveal in Finder**. |
-| **Multi-Path Clean Screen Escape** | Full-display blackout and input lock guarantees three independent hardware/keyboard exit paths: hold **`Esc` for `1.5s`**, press **`⌘Q`**, or press **`⌃⌥Esc`**. Power assertions release automatically on termination. |
+| **Dry-Run Preview First** | Caches, Installers, Build Artifacts, App Uninstall, and System Care always run read-only discovery first. Inspection never mutates user files. |
+| **Trash-First Recoverability** | Routine cleanup, Disk removal, and app uninstallation move targets to Finder Trash via `FileManager.trashItem`. Irreversible CLI Deep Clean is isolated behind an explicit secondary confirmation sheet. |
+| **Immutable Execution Plans** | Confirmed items freeze into value-type plans (`CleanExecutionPlan`, `UninstallExecutionPlan`, `MaintenanceExecutionPlan`) bound to scan generation tokens so rescans or active search filters cannot drift the commit set. |
+| **TOCTOU File Identity Verification** | Every target captures a `FileIdentitySnapshot` (device ID, inode, mtime, type). Before moving to Trash, `PathSafetyGuard` re-verifies identity and aborts on late swaps or symlink redirections. |
+| **Fail-Closed Whitelists** | Evaluates `~` and `$HOME` rules across Clean, Care, and App Uninstall whitelists (strictly separated from Project Scan Roots) and blocks execution if a whitelist file cannot be safely parsed. |
+| **Protected Directory Guidance (D3)** | Protected parents (`~/Library`, `/System`, `~/.ssh`) render `ProtectedDirectoryBanner`, locking whole-folder deletion while offering one-click **Drill Down** and **Reveal in Finder**. |
+| **Multi-Path Clean Screen Escape** | Multi-display blackout & input lock guarantees three independent exits: hold **`Esc` for `1.5s`**, press **`⌘Q`**, or press **`⌃⌥Esc`**. |
 
 ---
 
@@ -164,99 +209,50 @@ MoleDesktop treats filesystem mutation as a transactional contract rather than a
 
 | Shortcut | Scope | Action |
 | :--- | :--- | :--- |
-| <kbd>⌘</kbd> <kbd>1</kbd> | Global (App) | Switch to **Home** |
-| <kbd>⌘</kbd> <kbd>2</kbd> | Global (App) | Switch to **Storage · Caches** |
-| <kbd>⌘</kbd> <kbd>3</kbd> | Global (App) | Switch to **Software · Applications** |
-| <kbd>⌘</kbd> <kbd>4</kbd> | Global (App) | Switch to **Maintenance** |
-| <kbd>⌘</kbd> <kbd>5</kbd> | Global (App) | Switch to **Storage · Disk Map** |
-| <kbd>⌘</kbd> <kbd>,</kbd> or <kbd>⌘</kbd> <kbd>6</kbd> | Global (App) | Open native **Settings** window |
+| <kbd>⌘</kbd> <kbd>1</kbd> | Global | Switch to **Overview** |
+| <kbd>⌘</kbd> <kbd>2</kbd> | Global | Switch to **Clean · Caches** |
+| <kbd>⌘</kbd> <kbd>3</kbd> | Global | Switch to **Disk · Sunburst & Treemap** |
+| <kbd>⌘</kbd> <kbd>4</kbd> | Global | Switch to **Apps · Installed & Leftovers** |
+| <kbd>⌘</kbd> <kbd>5</kbd> | Global | Switch to **Care · System Diagnosis** |
+| <kbd>⌘</kbd> <kbd>,</kbd> or <kbd>⌘</kbd> <kbd>6</kbd> | Global | Open embedded **Settings** (<kbd>Esc</kbd> returns to workbench) |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Workbench | Toggle **Command Palette** |
 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>I</kbd> | Workbench | Show or hide right **Inspector** |
-| <kbd>⌘</kbd> <kbd>F</kbd> | Active List / Table | Focus in-context table filter |
+| <kbd>⌘</kbd> <kbd>F</kbd> | Active List | Focus in-context list filter |
 | <kbd>⌘</kbd> <kbd>R</kbd> | Active Workspace | Refresh or rescan current workspace |
 | <kbd>⌘</kbd> <kbd>W</kbd> | Main Window | Close window and stay resident in Menu Bar HUD |
-| Hold <kbd>Esc</kbd> (`1.5s`) / <kbd>⌘</kbd> <kbd>Q</kbd> / <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd> | Clean Screen | Exit multi-display blackout & unlock input |
-
----
-
-## Installation & Requirements
-
-### Requirements
-
-- **macOS 14.0 (Sonoma)** or later
-- **Apple Silicon (`arm64`)** for the prebuilt release archive (Intel Macs can build directly from source)
-- **[Mole CLI](https://github.com/tw93/Mole)** installed locally via Homebrew:
-
-```bash
-brew install mole
-```
-
-### Option 1 — Download Prebuilt Release
-
-1. Download **`MoleDesktop-1.0.0-arm64.zip`** from **GitHub Releases**.
-2. *(Optional)* Verify the archive SHA256 checksum:
-
-   ```bash
-   shasum -a 256 MoleDesktop-1.0.0-arm64.zip
-   # Expected: 30b282643e65c392a9f15784b7c999af3d6b3c5e771b4ad455a847cf48444a83
-   ```
-
-3. Extract and move **`MoleDesktop.app`** to `/Applications`.
-4. **First-launch note for ad-hoc signed open-source software**:
-   Because `MoleDesktop.app` is signed ad-hoc without commercial Apple Developer notarization, macOS Gatekeeper may block initial launch after browser download. Either **Right-Click → Open** `MoleDesktop.app` in Finder, or clear the quarantine extended attribute once:
-
-   ```bash
-   xattr -cr /Applications/MoleDesktop.app
-   open /Applications/MoleDesktop.app
-   ```
-
-### Option 2 — Build & Verify from Source
-
-Requires Swift 5.10 / Swift 6 toolchain or Xcode Command Line Tools (`xcode-select --install`):
-
-```bash
-# Compile debug binary
-swift build
-
-# Run the 52-test safety & parser suite (isolated temp directories & read-only flows)
-swift test
-
-# Package & ad-hoc sign Release bundle -> dist/MoleDesktop.app
-./scripts/build-app.sh
-```
+| Hold <kbd>Esc</kbd> (`1.5s`) / <kbd>⌘</kbd> <kbd>Q</kbd> / <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd> | Clean Screen | Exit display blackout & unlock input |
 
 ---
 
 ## Architecture & Credits
 
-MoleDesktop separates its pure-Swift domain and filesystem safety layer (`MoleDesktopCore`) from the SwiftUI/AppKit presentation target (`MoleDesktop`), enabling deterministic unit testing of parsers, path guards, TOCTOU identity checks, and execution plans without UI coupling.
-
 ```text
 MoleDesktop/
 ├── Package.swift                  # SwiftPM manifest (macOS 14+, MoleDesktopCore + MoleDesktop + Tests)
 ├── Sources/
-│   ├── MoleDesktopCore/           # Zero-SwiftUI domain, CLI parser & filesystem safety library
-│   │   ├── Models/                # SystemStatus, Clean, Software, Optimize, Disk & ExecutionPlan models
-│   │   └── Services/              # MoleCLI, MoleOutputParser, PathSafetyGuard (FileIdentitySnapshot),
-│   │                              # CleanService, SoftwareService, OptimizeService, DiskAnalyzerService,
-│   │                              # WhitelistService, NativeSystemMetrics, PowerAssertionService
-│   └── MoleDesktop/               # Native SwiftUI + AppKit desktop & Menu Bar application
-│       ├── DesignSystem/          # WorkbenchTheme, Typography, Chrome, Meters & SafetyBar tokens
-│       ├── Shell/                 # 84pt CompactRailView, WorkbenchRootView & CommandPaletteOverlay
-│       ├── State/                 # Scoped @Observable stores (Telemetry, Storage, Software, KeepAwake)
-│       └── Views/                 # Home, Storage, Software, Maintenance, Settings & MenuBarHUDView
+│   ├── MoleDesktopCore/           # Pure-Swift domain, OKLCH PrismColorEngine, L10n, CLI parser & TOCTOU safety
+│   │   ├── Design/                # PrismColorEngine (6×4×3 OKLCH) & LocalizationStore (zh-Hans / en)
+│   │   ├── Models/                # SystemStatus, Clean, Software, Optimize, Disk & immutable ExecutionPlans
+│   │   └── Services/              # MoleCLI, PathSafetyGuard, PathFormatting, Clean/Disk/Software/Optimize services
+│   └── MoleDesktop/               # Native SwiftUI + AppKit desktop studio & Menu Bar HUD
+│       ├── DesignSystem/          # MeridianSurface, ThemeStore, WorkbenchChrome, Meters & SafeCollectorBar
+│       ├── Shell/                 # MeridianTopBarView, WorkbenchRootView & CommandPaletteOverlay
+│       ├── State/                 # Isolated @Observable stores (Telemetry, Storage, Software, KeepAwake)
+│       └── Views/                 # Overview, Clean, Disk, Apps, Care, Embedded Settings & MenuBarHUDView
 ├── Tests/
-│   └── MoleDesktopTests/          # 52 unit tests covering parsers, TOCTOU safety, whitelists & plans
+│   └── MoleDesktopTests/          # 70 unit tests (48-theme WCAG contrast, L10n, hover engine, TOCTOU safety, plans & engine resolution)
+├── packaging/
+│   └── homebrew/moledesktop.rb    # Official Homebrew Cask definition
 └── scripts/
-    ├── build-app.sh               # Clean Release bundler, icon builder & ad-hoc codesign script
-    └── generate-icon.swift        # Programmatic macOS squircle .icns generator
+    ├── install.sh                 # Zero-friction one-line macOS installer (SHA-256 + quarantine removal)
+    ├── build-app.sh               # Release builder, icon packager, bundled Mole CLI & strict ad-hoc codesign
+    ├── build-dmg.sh               # Drag-to-install Retina DMG generator & SHA-256 output
+    └── update-cask.sh             # Automated Homebrew Cask version & checksum updater
 ```
 
-### Credits & Relationship to Mole CLI
+### Credits & Upstream Relationship
 
-MoleDesktop is powered by and gratefully acknowledges [**tw93/Mole**](https://github.com/tw93/Mole) ([mole.fit](https://mole.fit)), created by [@tw93](https://github.com/tw93) and contributors. MoleDesktop is an independent, community-built open-source desktop frontend around the free `mo` CLI and has no commercial affiliation.
-
-For a visual comparison of the Mole Workbench (*Quiet Precision*) redesign, see [`docs/assets/before-vs-after.jpg`](docs/assets/before-vs-after.jpg).
+MoleDesktop is powered by and gratefully acknowledges [**tw93/Mole**](https://github.com/tw93/Mole) ([mole.fit](https://mole.fit)), created by [@tw93](https://github.com/tw93) and contributors. MoleDesktop is an independent, community-built open-source macOS desktop studio bundling the GPL-3.0 Mole CLI engine with no commercial affiliation.
 
 ### License
 

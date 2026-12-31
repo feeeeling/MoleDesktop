@@ -62,9 +62,17 @@ struct WorkbenchFeedbackBanner: Equatable, Sendable {
 @Observable
 @MainActor
 final class WorkbenchNavigationStore {
+    enum StageTransitionKind: Equatable, Sendable {
+        case forward
+        case backward
+        case settingsDepth
+    }
+
     var selectedDomain: WorkbenchDomain = .home
     var storageTab: StorageWorkspaceTab = .caches
     var softwareTab: SoftwareWorkspaceTab = .applications
+    var isSettingsPresented: Bool = false
+    var stageTransitionKind: StageTransitionKind = .forward
     var isInspectorPresented: Bool = true
     var isCompactViewport: Bool = false
     var isUserPinnedInspector: Bool = false
@@ -130,12 +138,14 @@ final class WorkbenchNavigationStore {
     }
 
     var hasCollapsibleInspector: Bool {
-        (selectedDomain == .storage && (storageTab == .caches || storageTab == .diskMap))
+        guard !isSettingsPresented else { return false }
+        return (selectedDomain == .storage && (storageTab == .caches || storageTab == .diskMap))
             || (selectedDomain == .software && softwareTab == .applications)
     }
 
     /// Context gate for `⌘F` (R3-15): only enabled on views that expose an explicit filter input.
     var canSearchCurrentWorkspace: Bool {
+        guard !isSettingsPresented else { return false }
         switch selectedDomain {
         case .storage:
             return storageTab == .caches
@@ -146,13 +156,16 @@ final class WorkbenchNavigationStore {
         }
     }
 
-    /// Wired by the root scene to open the native macOS Settings window (`⌘,` / `⌘6`).
+    /// Optional hook wired by the root scene to ensure the main window is visible when routing to Settings.
     @ObservationIgnored var openSettingsHandler: (() -> Void)?
 
     /// Wired by the root scene / HUD to summon or recreate the single-instance `Window(id: "main")` (R3-16).
     @ObservationIgnored var openMainWindowHandler: (() -> Void)?
 
     var activeRoute: WorkbenchRoute {
+        if isSettingsPresented {
+            return .settings
+        }
         switch selectedDomain {
         case .home:
             return .home
@@ -165,17 +178,63 @@ final class WorkbenchNavigationStore {
         }
     }
 
+    var currentStageIndex: Int? {
+        guard !isSettingsPresented else { return nil }
+        switch selectedDomain {
+        case .home:
+            return 1
+        case .storage:
+            return storageTab == .diskMap ? 3 : 2
+        case .software:
+            return 4
+        case .maintenance:
+            return 5
+        }
+    }
+
+    var currentStageID: String {
+        if isSettingsPresented { return "settings" }
+        switch selectedDomain {
+        case .home:
+            return "overview"
+        case .storage:
+            return storageTab == .diskMap ? "disk" : "clean"
+        case .software:
+            return "apps"
+        case .maintenance:
+            return "care"
+        }
+    }
+
+    private func updateTransitionDirection(toNextIndex nextIndex: Int?, wasSettings: Bool, nowSettings: Bool) {
+        if wasSettings != nowSettings {
+            stageTransitionKind = .settingsDepth
+        } else if let prev = currentStageIndex, let next = nextIndex, prev != next {
+            stageTransitionKind = next > prev ? .forward : .backward
+        }
+    }
+
     func apply(route: WorkbenchRoute) {
+        let wasSettings = isSettingsPresented
         switch route {
         case .home:
+            updateTransitionDirection(toNextIndex: 1, wasSettings: wasSettings, nowSettings: false)
+            isSettingsPresented = false
             selectedDomain = .home
         case .storage(let tab):
+            let nextIdx = (tab == .diskMap) ? 3 : 2
+            updateTransitionDirection(toNextIndex: nextIdx, wasSettings: wasSettings, nowSettings: false)
+            isSettingsPresented = false
             selectedDomain = .storage
             storageTab = tab
         case .software(let tab):
+            updateTransitionDirection(toNextIndex: 4, wasSettings: wasSettings, nowSettings: false)
+            isSettingsPresented = false
             selectedDomain = .software
             softwareTab = tab
         case .maintenance:
+            updateTransitionDirection(toNextIndex: 5, wasSettings: wasSettings, nowSettings: false)
+            isSettingsPresented = false
             selectedDomain = .maintenance
         case .settings:
             openSettings()
@@ -183,11 +242,36 @@ final class WorkbenchNavigationStore {
     }
 
     func selectDomain(_ domain: WorkbenchDomain) {
+        let nextIdx: Int = {
+            switch domain {
+            case .home: return 1
+            case .storage: return storageTab == .diskMap ? 3 : 2
+            case .software: return 4
+            case .maintenance: return 5
+            }
+        }()
+        updateTransitionDirection(toNextIndex: nextIdx, wasSettings: isSettingsPresented, nowSettings: false)
+        isSettingsPresented = false
         selectedDomain = domain
     }
 
     func openSettings() {
+        updateTransitionDirection(toNextIndex: nil, wasSettings: isSettingsPresented, nowSettings: true)
+        isSettingsPresented = true
         openSettingsHandler?()
+    }
+
+    func closeSettings() {
+        updateTransitionDirection(toNextIndex: currentStageIndex, wasSettings: isSettingsPresented, nowSettings: false)
+        isSettingsPresented = false
+    }
+
+    func toggleSettings() {
+        if isSettingsPresented {
+            closeSettings()
+        } else {
+            openSettings()
+        }
     }
 
     func toggleInspector() {

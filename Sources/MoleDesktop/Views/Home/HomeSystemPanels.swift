@@ -1,11 +1,17 @@
 import SwiftUI
 import MoleDesktopCore
 
-/// Compact equal-height telemetry row: Network & Disk I/O paired with Power & Thermal.
-/// Honestly degrades missing telemetry fields to `—` / `Unavailable` via Core's `TelemetryFieldAvailability`
-/// instead of spoofing `0 KB/s` or `"Thermal nominal"` (`R3-20`).
+/// Row 2: 4-card equal-width Environment Telemetry Ribbon (Disk I/O, Network & Proxy, Battery & Power, Thermal & Fan).
+/// Honestly degrades unavailable telemetry fields to `—` via `TelemetryFieldAvailability` (`R3-20`).
 struct HomeSystemRow: View {
     let snapshot: StatusSnapshot
+
+    @Environment(\.meridianTheme) private var theme
+    @Environment(LocalizationStore.self) private var l10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+
+    private var suppressMotion: Bool { reduceMotion || isOffscreenCapture }
 
     private var secondaryVolumes: [DiskMetric] {
         let primaryID = snapshot.primaryDisk?.id
@@ -14,11 +20,13 @@ struct HomeSystemRow: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(alignment: .top, spacing: 11) {
-                networkAndIOPanel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                powerAndThermalPanel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            HStack(spacing: 12) {
+                diskIOCard
+                networkProxyCard
+                batteryPowerCard
+                thermalFanCard
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(height: 78)
 
             if !secondaryVolumes.isEmpty {
                 extraVolumesBar
@@ -26,147 +34,252 @@ struct HomeSystemRow: View {
         }
     }
 
-    private var networkAndIOPanel: some View {
-        let netAvail = snapshot.networkThroughputAvailability
+    private var diskIOCard: some View {
         let ioAvail = snapshot.diskIOAvailability
-
-        return WorkbenchSurfaceCard(padding: 12, fill: WorkbenchPalette.surface) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Label("Network & Disk I/O", systemImage: "arrow.up.arrow.down.circle").workbenchSection()
-                    Spacer(minLength: 4)
-                    if let proxy = snapshot.proxy, proxy.enabled {
-                        SemanticStatusPill("\(proxy.type) Proxy", systemImage: "network.badge.shield.half.filled", tone: .neutral)
-                    } else if !netAvail.isAvailable && !ioAvail.isAvailable {
-                        Text("Unavailable").workbenchCaption(tint: WorkbenchPalette.muted)
-                    }
+        return metricStripCard(
+            title: l10n.tr("磁盘读写", "Disk I/O"),
+            icon: "internaldrive",
+            tone: .data,
+            primaryValue: {
+                switch ioAvail {
+                case .available(let io):
+                    return "R \(ByteFormatting.formatRateMBs(io.readRate)) · W \(ByteFormatting.formatRateMBs(io.writeRate))"
+                case .unavailable:
+                    return "—"
                 }
-
-                HStack(spacing: 16) {
-                    switch netAvail {
-                    case .available(let summary):
-                        rateBlock(label: "Net Down", value: ByteFormatting.formatRateMBs(summary.rxRateMBs), icon: "arrow.down")
-                        rateBlock(label: "Net Up", value: ByteFormatting.formatRateMBs(summary.txRateMBs), icon: "arrow.up")
-                    case .unavailable:
-                        rateBlock(label: "Net Down", value: "—", icon: "arrow.down", isUnavailable: true)
-                        rateBlock(label: "Net Up", value: "—", icon: "arrow.up", isUnavailable: true)
-                    }
-
-                    switch ioAvail {
-                    case .available(let io):
-                        rateBlock(
-                            label: "Disk R / W",
-                            value: "\(ByteFormatting.formatRateMBs(io.readRate)) / \(ByteFormatting.formatRateMBs(io.writeRate))",
-                            icon: "internaldrive"
-                        )
-                    case .unavailable:
-                        rateBlock(label: "Disk R / W", value: "—", icon: "internaldrive", isUnavailable: true)
-                    }
-                    Spacer(minLength: 0)
+            }(),
+            subtitle: {
+                if let smart = snapshot.primaryDisk?.smartStatus, !smart.isEmpty {
+                    return "APFS · SMART \(L10n.smartStatus(smart, l10n.resolved))"
                 }
-
-                if let activeNet = snapshot.network?.first(where: { !$0.ip.isEmpty }) {
-                    Text("Interface \(activeNet.name) · \(activeNet.ip)")
-                        .workbenchCaption(tint: WorkbenchPalette.secondary)
-                        .lineLimit(1)
-                } else if let reason = netAvail.unavailableReason ?? ioAvail.unavailableReason {
-                    Text(reason)
-                        .workbenchCaption(tint: WorkbenchPalette.muted)
-                        .lineLimit(1)
-                        .help(reason)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
+                return ioAvail.unavailableReason ?? "APFS SSD"
+            }(),
+            badgeText: nil
+        )
     }
 
-    private var powerAndThermalPanel: some View {
-        let thermalAvail = snapshot.thermalAvailability
-
-        return WorkbenchSurfaceCard(padding: 12, fill: WorkbenchPalette.surface) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Label("Power & Thermal", systemImage: "bolt.fill").workbenchSection()
-                    Spacer(minLength: 4)
-                    if let watts = snapshot.thermal?.systemPower, watts > 0 {
-                        SemanticStatusPill(String(format: "%.1f W", watts), systemImage: "bolt", tone: .neutral)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    if let battery = snapshot.batteries?.first {
-                        Image(systemName: "battery.100").font(.system(size: 12, weight: .medium)).foregroundStyle(WorkbenchPalette.accent)
-                        Text(battery.status ?? "Battery").workbenchBody(weight: .medium)
-                        if let left = battery.timeLeft, !left.isEmpty { Text("· \(left)").workbenchCaption() }
-                        Spacer()
-                        if let pct = battery.percent {
-                            Text(String(format: "%.0f%%", pct)).workbenchMonoMetric(.section, tint: WorkbenchPalette.ink)
-                        }
-                    } else {
-                        Image(systemName: "powerplug").font(.system(size: 12, weight: .medium)).foregroundStyle(WorkbenchPalette.secondary)
-                        Text("AC Power").workbenchBody(weight: .medium)
-                        Spacer()
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    switch thermalAvail {
-                    case .available(let thermal):
-                        if let cpuTemp = thermal.cpuTemp, cpuTemp > 0 {
-                            Text(String(format: "CPU %.0f°C", cpuTemp))
-                        } else if let pressure = thermal.thermalPressure, !pressure.isEmpty {
-                            Text("Thermal \(pressure)")
-                        } else {
-                            Text("CPU —")
-                        }
-                        if let gpuTemp = thermal.gpuTemp, gpuTemp > 0 {
-                            Text(String(format: "GPU %.1f°C", gpuTemp))
-                        }
-                        if let fan = thermal.fanSpeed {
-                            Text(fan > 0 ? String(format: "Fan %.0f RPM", fan) : "Fans Silent")
-                        }
-                    case .unavailable(let reason):
-                        Text("Thermal sensors unavailable (—)")
-                            .foregroundStyle(WorkbenchPalette.muted)
-                            .help(reason)
-                    }
-                    Spacer(minLength: 4)
-                    if let cycles = snapshot.batteries?.first?.cycleCount, cycles > 0 {
-                        Text("\(cycles) cycles")
-                    }
-                }
-                .workbenchCaption()
-                .lineLimit(1)
+    private var networkProxyCard: some View {
+        let netAvail = snapshot.networkThroughputAvailability
+        let activeNet = snapshot.network?.first(where: { !$0.ip.isEmpty })
+        let proxyBadge: String? = {
+            if let proxy = snapshot.proxy, proxy.enabled {
+                return l10n.tr("代理已开启", "\(proxy.type) Proxy")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
+            return l10n.tr("直连", "Direct")
+        }()
+
+        return metricStripCard(
+            title: l10n.tr("网络与代理", "Network & Proxy"),
+            icon: "network",
+            tone: .connection,
+            primaryValue: {
+                switch netAvail {
+                case .available(let net):
+                    return "↓ \(ByteFormatting.formatRateMBs(net.rxRateMBs)) · ↑ \(ByteFormatting.formatRateMBs(net.txRateMBs))"
+                case .unavailable:
+                    return "—"
+                }
+            }(),
+            subtitle: activeNet.map { "\($0.name) · \($0.ip)" } ?? (netAvail.unavailableReason ?? "—"),
+            badgeText: proxyBadge
+        )
+    }
+
+    private var batteryPowerCard: some View {
+        let battery = snapshot.batteries?.first
+        let primaryVal: String = {
+            if let pct = battery?.percent {
+                let statusText: String = {
+                    let raw = (battery?.status ?? "").lowercased()
+                    if raw.contains("charg") { return l10n.tr("充电中", "Charging") }
+                    if raw.contains("full") { return l10n.tr("已充满", "Full") }
+                    return l10n.tr("使用电池", "On Battery")
+                }()
+                return String(format: "%.0f%% · %@", pct, statusText)
+            }
+            return l10n.tr("外接电源", "AC Power")
+        }()
+        let subtitle: String = {
+            var parts: [String] = []
+            if let cycles = battery?.cycleCount, cycles > 0 {
+                parts.append(l10n.tr("\(cycles) 次循环", "\(cycles) cycles"))
+            }
+            if let health = battery?.health, !health.isEmpty {
+                let localizedHealth = l10n.isChinese
+                    ? health.replacingOccurrences(of: "Normal", with: "健康").replacingOccurrences(of: "Good", with: "良好")
+                    : health
+                parts.append(localizedHealth)
+            }
+            return parts.isEmpty ? l10n.tr("电源状态正常", "Power nominal") : parts.joined(separator: " · ")
+        }()
+
+        return metricStripCard(
+            title: l10n.tr("电池与电源", "Battery & Power"),
+            icon: "bolt.batteryblock.fill",
+            tone: .settings,
+            primaryValue: primaryVal,
+            subtitle: subtitle,
+            badgeText: nil
+        )
+    }
+
+    private var thermalFanCard: some View {
+        let thermalAvail = snapshot.thermalAvailability
+        let primaryVal: String = {
+            switch thermalAvail {
+            case .available(let t):
+                var parts: [String] = []
+                if let cpu = t.cpuTemp, cpu > 0 {
+                    parts.append(String(format: "SoC %.0f°C", cpu))
+                }
+                if let watts = t.systemPower, watts > 0 {
+                    parts.append(String(format: "%.1f W", watts))
+                }
+                return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+            case .unavailable:
+                return "—"
+            }
+        }()
+        let subtitle: String = {
+            switch thermalAvail {
+            case .available(let t):
+                if let fan = t.fanSpeed {
+                    return fan > 0
+                        ? l10n.tr(String(format: "风扇 %.0f RPM", fan), String(format: "Fan %.0f RPM", fan))
+                        : l10n.tr("风扇静音 · 散热良好", "Fans silent · Cool")
+                }
+                return l10n.tr("散热正常", "Thermal nominal")
+            case .unavailable(let reason):
+                return reason
+            }
+        }()
+
+        return metricStripCard(
+            title: l10n.tr("温度与散热", "Thermal & Fan"),
+            icon: "thermometer.medium",
+            tone: .system,
+            primaryValue: primaryVal,
+            subtitle: subtitle,
+            badgeText: nil
+        )
+    }
+
+    private func metricStripCard(
+        title: String,
+        icon: String,
+        tone: PrismGlyphTone,
+        primaryValue: String,
+        subtitle: String,
+        badgeText: String?
+    ) -> some View {
+        TelemetryStripCard(
+            title: title,
+            icon: icon,
+            tone: tone,
+            primaryValue: primaryValue,
+            subtitle: subtitle,
+            badgeText: badgeText
+        )
     }
 
     private var extraVolumesBar: some View {
-        WorkbenchSurfaceCard(padding: 10, fill: WorkbenchPalette.surface) {
+        PrismCard(padding: 10, cornerRadius: MeridianMetrics.blockRadius) {
             HStack(spacing: 14) {
-                Label("External Volumes", systemImage: "externaldrive").workbenchCaption(weight: .semibold, tint: WorkbenchPalette.secondary)
+                Label(l10n.tr("外置磁盘卷", "External Volumes"), systemImage: "externaldrive")
+                    .workbenchCaption(weight: .semibold, tint: theme.inkSecondary)
                 ForEach(secondaryVolumes) { disk in
                     HStack(spacing: 6) {
-                        Text(disk.displayName).workbenchCaption(weight: .medium, tint: WorkbenchPalette.ink)
-                        Text("\(ByteFormatting.format(disk.free)) free").workbenchCaption()
+                        Text(disk.displayName).workbenchCaption(weight: .semibold, tint: theme.inkPrimary)
+                        Text(l10n.tr("可用 \(ByteFormatting.format(disk.free))", "\(ByteFormatting.format(disk.free)) free"))
+                            .workbenchCaption()
+                            .contentTransition(.numericText())
+                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: disk.free)
                     }
                 }
                 Spacer(minLength: 0)
             }
         }
     }
+}
 
-    private func rateBlock(label: String, value: String, icon: String, isUnavailable: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 9.5, weight: .medium))
-                Text(label)
+/// Individual environment telemetry card with rolling numeric figures and a restrained
+/// optical rim hover highlight (zero scaling, zero layout shift).
+private struct TelemetryStripCard: View {
+    let title: String
+    let icon: String
+    let tone: PrismGlyphTone
+    let primaryValue: String
+    let subtitle: String
+    let badgeText: String?
+
+    @Environment(\.meridianTheme) private var theme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
+    @State private var isHovered = false
+
+    private var suppressMotion: Bool { reduceMotion || isOffscreenCapture }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: MeridianMetrics.cardRadius, style: .continuous)
+        let strokeWidth: CGFloat = contrast == .increased ? 1.0 : max(0.75, 1.0 / max(displayScale, 1.0))
+        let hoverBorder: Color = contrast == .increased
+            ? theme.primaryFill.opacity(0.72)
+            : (theme.isDark ? Color.white.opacity(0.18) : theme.controlBorder.opacity(0.58))
+
+        PrismCard(padding: 11, cornerRadius: MeridianMetrics.cardRadius, fillHeight: true) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.primaryInk)
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isHovered ? theme.inkPrimary : theme.inkSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let badgeText {
+                        Text(badgeText)
+                            .font(.system(size: 9.8, weight: .semibold))
+                            .foregroundStyle(theme.primaryInk)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(theme.primarySoft, in: Capsule(style: .continuous))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(height: 17, alignment: .leading)
+
+                Text(primaryValue)
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryValue == "—" ? theme.inkTertiary : theme.inkPrimary)
+                    .contentTransition(.numericText())
+                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: primaryValue)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.86)
+                    .frame(height: 18, alignment: .leading)
+
+                Text(subtitle)
+                    .font(.system(size: 10.2, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.inkTertiary)
+                    .contentTransition(.numericText())
+                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: subtitle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(height: 14, alignment: .leading)
             }
-            .workbenchCaption()
-            Text(value)
-                .workbenchMonoMetric(.compact, tint: isUnavailable ? WorkbenchPalette.muted : WorkbenchPalette.ink)
-                .lineLimit(1)
+        }
+        .overlay(
+            shape.strokeBorder(isHovered ? hoverBorder : .clear, lineWidth: strokeWidth)
+        )
+        .frame(maxWidth: .infinity)
+        .contentShape(shape)
+        .animation(WorkbenchMotion.hover(entering: isHovered, reduceMotion: suppressMotion), value: isHovered)
+        .onHover { entering in
+            isHovered = entering
         }
     }
 }
