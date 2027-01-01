@@ -4,16 +4,16 @@
   <strong>English</strong> | <a href="README_ZH.md">简体中文</a>
 </p>
 
-<img src="docs/assets/app-icon.png" alt="MoleDesktop v1.1 Obsidian Icon" width="112" height="112" />
+<img src="docs/assets/app-icon.png" alt="MoleDesktop v1.2 Obsidian Icon" width="112" height="112" />
 
-# MoleDesktop v1.1
+# MoleDesktop v1.2
 
-*Meridian × Prism — A native macOS 14+ SwiftUI studio for the open-source Mole engine. Zero-dependency install, OKLCH dynamic themes, instant bilingual switching, and Trash-first filesystem safety.*
+*Meridian × Prism × Liquid Glass — A native macOS 14+ SwiftUI studio and all-in-one Floating Control Center for the open-source Mole engine. Zero-dependency install, iFan-grade thermal & fan control, driverless Tutti-style multi-audio routing, OKLCH dynamic themes, and Trash-first filesystem safety.*
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.1.1-0D7A5F?style=flat-square" alt="Version v1.1.1" />
+  <img src="https://img.shields.io/badge/Version-v1.2.0-0D7A5F?style=flat-square" alt="Version v1.2.0" />
   <img src="https://img.shields.io/badge/macOS-14.0%2B-192127?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
-  <img src="https://img.shields.io/badge/Swift_6-%26_SwiftUI-0D7A5F?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & SwiftUI" />
+  <img src="https://img.shields.io/badge/Swift_6-%26_C11_DSP-0D7A5F?style=flat-square&logo=swift&logoColor=white" alt="Swift 6 & C11 DSP" />
   <img src="https://img.shields.io/badge/Apple_Silicon-arm64-414E57?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon arm64" />
   <a href="https://github.com/tw93/Mole"><img src="https://img.shields.io/badge/Built--in_Engine-tw93%2FMole-0E7490?style=flat-square&logo=github&logoColor=white" alt="Built-in Engine tw93/Mole" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-536774?style=flat-square" alt="GPL-3.0-or-later" /></a>
@@ -21,9 +21,10 @@
 
 <p>
   <a href="#quick-install">Quick Install</a> &nbsp;·&nbsp;
-  <a href="#whats-new-in-v11-meridian--prism">What's New in v1.1</a> &nbsp;·&nbsp;
+  <a href="#whats-new-in-v12">What's New in v1.2</a> &nbsp;·&nbsp;
+  <a href="#all-in-one-liquid-glass-floating-control-center">Control Center</a> &nbsp;·&nbsp;
   <a href="#core-workspaces--gallery">Workspaces</a> &nbsp;·&nbsp;
-  <a href="#dynamic-themes-oklch-prism-engine">Dynamic Themes</a> &nbsp;·&nbsp;
+  <a href="#dynamic-themes-oklch-prism-engine">Themes</a> &nbsp;·&nbsp;
   <a href="#safety-first-architecture">Safety</a> &nbsp;·&nbsp;
   <a href="#keyboard-shortcuts">Shortcuts</a> &nbsp;·&nbsp;
   <a href="#architecture--credits">Architecture</a>
@@ -34,10 +35,10 @@
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/hero-home-light-en.jpg" alt="MoleDesktop v1.1 Overview — Light Appearance (English)" />
+      <img src="docs/assets/hero-home-light-en.jpg" alt="MoleDesktop v1.2 Overview — Light Appearance (English)" />
     </td>
     <td width="50%">
-      <img src="docs/assets/hero-home-dark-en.jpg" alt="MoleDesktop v1.1 Overview — Dark Appearance (English)" />
+      <img src="docs/assets/hero-home-dark-en.jpg" alt="MoleDesktop v1.2 Overview — Dark Appearance (English)" />
     </td>
   </tr>
   <tr>
@@ -50,7 +51,7 @@
 
 ## Quick Install
 
-**MoleDesktop v1.1.1 bundles the open-source [Mole CLI](https://github.com/tw93/Mole) engine directly inside the app bundle** (`GPL-3.0-or-later`) — no pre-installed CLI or Homebrew required. If you already have `mole` installed via Homebrew, MoleDesktop automatically prefers your system CLI when available.
+**MoleDesktop v1.2.0 bundles both the open-source [Mole CLI](https://github.com/tw93/Mole) engine (`GPL-3.0-or-later`) and the precompiled Universal `mole-smc-helper` directly inside the app bundle** — no pre-installed CLI, Xcode Command Line Tools, or Homebrew required. If you already have `mole` installed via Homebrew, MoleDesktop automatically prefers your system CLI when available.
 
 ### 1. One-Line Installer (Recommended — Zero Prerequisites)
 
@@ -70,12 +71,12 @@ brew install --cask feeeeling/tap/moledesktop
 
 ### 3. Standard Drag-to-Install `.dmg` Disk Image
 
-1. Download **`MoleDesktop-1.1.1-arm64.dmg`** from **GitHub Releases** (includes built-in Mole CLI engine).
+1. Download **`MoleDesktop-1.2.0-arm64.dmg`** from **[GitHub Releases](https://github.com/feeeeling/MoleDesktop/releases/tag/v1.2.0)** (includes built-in Mole CLI engine & precompiled Universal SMC fan helper).
 2. *(Optional)* Verify the SHA-256 checksum:
 
    ```bash
-   shasum -a 256 MoleDesktop-1.1.1-arm64.dmg
-   # Expected: 8776656e8b22916688ca2798b744660f70cb63398218b79bde45412ad5bb9d4f
+   shasum -a 256 MoleDesktop-1.2.0-arm64.dmg
+   # Expected: 3bbf0f136dbc8744abc75ffc57f66b3a68742bb91618bfd365668e89c4ff042e
    ```
 
 3. Open the `.dmg` and drag **`MoleDesktop.app`** into **Applications**.
@@ -90,27 +91,61 @@ brew install --cask feeeeling/tap/moledesktop
 Requires **macOS 14.0+ (Sonoma)** and Swift 5.10 / Swift 6 toolchain (`xcode-select --install`):
 
 ```bash
-# Run all 72 isolated unit tests (OKLCH contrast, L10n, hover engine, uninstall escalation, TOCTOU guards & plans)
-swift test
+# Run all 100 isolated unit tests (Liquid Glass HUD, fan curves, CoreAudio DSP, OKLCH contrast, L10n, TOCTOU guards & plans)
+swift test -Xswiftc -warnings-as-errors
 
-# Build & ad-hoc sign Release app bundle -> dist/MoleDesktop.app
-APP_VERSION=1.1.1 ./scripts/build-app.sh
+# Build & ad-hoc sign Release app bundle (bundles Mole CLI + Universal mole-smc-helper) -> dist/MoleDesktop.app
+APP_VERSION=1.2.0 BUILD_NUMBER=5 REQUIRE_BUNDLED_MOLE=1 ./scripts/build-app.sh
 
-# Build drag-to-install Retina DMG + SHA-256 -> dist/MoleDesktop-1.1.1-arm64.dmg
-APP_VERSION=1.1.1 ./scripts/build-dmg.sh
+# Build drag-to-install Retina DMG + SHA-256 -> dist/MoleDesktop-1.2.0-arm64.dmg
+APP_VERSION=1.2.0 ./scripts/build-dmg.sh
 ```
 
 ---
 
-## What's New in v1.1 (Meridian × Prism)
+## What's New in v1.2
 
-- **Seamless De-Sidebarred Studio Canvas**: A borderless `52pt` floating-capsule top bar (`Overview / Clean / Disk / Apps / Care`) merges directly into the tinted page canvas with zero hard edge-to-edge rules, freeing 100% of the `1120 × 740` horizontal stage.
-- **Zero-Layout-Shift Interaction & macOS 27 Native Alignment**: Eliminates micro layout jitter across all interactive rows and controls, introduces an AppKit single-active mutually-exclusive hover engine (`PrismHoverRegistry`) with clean window/menu teardown, and aligns macOS 27 window traffic lights precisely to the `52pt` top-bar vertical axis.
-- **OKLCH Dynamic Theme Engine (`6 × 4 × 3`)**: Inspired by `prism_ui`, every surface uses a calibrated 4-tier OKLCH luminance ladder (`Page → Card → Block → Inset`) across **6 botanical seed colors** (`Botanical Emerald`, `Nordic Cobalt`, `Warm Amber`, `Deep Sea Teal`, `Twilight Indigo`, `Rose Terracotta`), **4 color styles** (`Tinted`, `Vivid`, `Soft`, `Monochrome`), and **Auto / Light / Dark** modes — with all 48 palettes verified by unit tests against WCAG AA/AAA contrast rules and automatic warning-hue collision avoidance.
-- **Zero-Restart Bilingual UI (`简体中文 / English`)**: Switch between System, Simplified Chinese, and English live inside Settings or `⌘K` without restarting.
-- **Embedded Main-Window Settings (`⌘,` / `⌘6`)**: No tiny secondary pop-up window — Settings opens natively inside the spacious `1120 × 740` workbench with a floating `220pt` frosted navigation island, so every theme, color style, and language toggle updates the top bar and canvas live in place.
-- **Dual-Ring Concentric Sunburst + Treemap**: Visual disk analysis upgraded with an interactive dual-ring Sunburst chart alongside six-tier Treemap and D3 Protected Directory guidance.
-- **Sculpted Obsidian & Porcelain App Icons**: Minimalist optical-dial icon design echoing the 240° Health Meridian Gauge, switchable live in Settings between Obsidian Emerald and Warm Porcelain.
+1. **Native macOS 26/27 Liquid Glass Floating Control Center**: Upgrades the Menu Bar HUD into a full translucent **Liquid Glass** control center by default with concentric rounded light-tinted inner cards (plus graceful Classic Frosted & Solid fallbacks), **5 menu bar label styles** (including compact Trio mode), `0.3s` hover-to-expand, directional side-by-side expansion, and a live interactive layout simulator inside Settings.
+2. **Four-Ring Hardware Telemetry, Safe Process Control & iFan-Grade Thermal / Fan Studio**: Live 90-point interactive sparklines for CPU, Memory, Disk, and Battery; top-process inspector with system-process lock protection; Apple Silicon multi-sensor temperature telemetry (CPU/GPU/SSD/Battery/Enclosure); **System Auto / Max / Manual / Custom Thermal Curve** fan modes (with Quiet, Balanced, and Aggressive presets); and a strictly-whitelisted, precompiled Universal (`arm64` + `x86_64`) `mole-smc-helper` that automatically restores macOS thermal control on quit.
+3. **Tutti-Style Driverless Multi-Audio Output, On-Demand Per-App Volume/Routing & Anti-Echo Delay Alignment**: Native CoreAudio multi-device aggregate output with **zero virtual audio drivers** (proportional master volume scaling, per-device sliders & mute, hot-plug fault tolerance, and automatic restoration of your original default output on exit); opt-in macOS 14.4+ **CoreAudio Process Tap** backed by a lock-free, zero-allocation **C11 real-time DSP engine (`CMoleAudioDSP`)** supporting **0%–200% soft-limited per-app gain**, **per-app independent output routing**, and **0–300 ms anti-echo delay alignment** for syncing wired speakers with Bluetooth headphones.
+4. **System Triad Controls & Customizable Quick Actions Grid**: Unified Audio, Wi-Fi, Bluetooth (with battery levels & guided permission flow), and Battery/Power management paired with a customizable **2–4 column Quick Actions grid** (Keep Screen On, Keep System Awake, Clean Screen, Clean Keyboard, Night Shift, Dark Mode, Lock Screen, Quick Clean, and two-step confirmed Empty Trash).
+5. **Clean & Overview Polish**: Concise single-line Chinese cleanup receipts, full Chinese localization across 30+ cache categories, strict parent-child byte accounting consistency, permission drag-and-drop guidance, and removal of unsupported hardware placeholder graphs.
+
+---
+
+## All-in-One Liquid Glass Floating Control Center
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/hud-liquid-glass-light.jpg" alt="MoleDesktop v1.2 Liquid Glass Floating Control Center — Light Wallpaper" width="82%" />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/hud-liquid-glass-dark.jpg" alt="MoleDesktop v1.2 Liquid Glass Floating Control Center — Dark Wallpaper" width="82%" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><strong>Native Liquid Glass · Light Wallpaper</strong> — Concentric translucent inner cards, 4-ring telemetry, Quick Actions grid &amp; system triad</sub></td>
+    <td align="center"><sub><strong>Native Liquid Glass · Dark Wallpaper</strong> — Adaptive optical glass edges with zero-glare dark legibility</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="34%" align="center" valign="top">
+      <img src="docs/assets/hud-fan-thermal.jpg" alt="iFan-Grade Thermal & Fan Control Drawer with Custom Curve" />
+    </td>
+    <td width="66%" align="center" valign="top">
+      <img src="docs/assets/hud-multi-audio.jpg" alt="Tutti-Style Driverless Multi-Audio Output & Anti-Echo Delay Alignment" />
+      <br /><br />
+      <img src="docs/assets/hud-perapp-mixer.jpg" alt="On-Demand Per-App Volume Mixer (0–200% Soft Limiter) & Output Routing" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><strong>iFan-Grade Thermal &amp; Fan Studio</strong> — 4 fan modes, piecewise thermal curve, multi-sensor telemetry &amp; Universal SMC helper</sub></td>
+    <td align="center"><sub><strong>Driverless Multi-Audio &amp; Per-App Mixer</strong> — Proportional multi-device output, 0–300 ms anti-echo delay alignment &amp; 0–200% per-app routing</sub></td>
+  </tr>
+</table>
 
 ---
 
@@ -119,7 +154,7 @@ APP_VERSION=1.1.1 ./scripts/build-dmg.sh
 ### 1. Overview (`⌘1`) & Clean (`⌘2`)
 
 - **Overview (`⌘1`)**: Pairs the **240° Health Meridian Gauge**, closed-sum **Storage Horizon Bar**, Apple Silicon **8P+4E Per-Core Equalizer**, Unified Memory well, 4-card Environment Telemetry Ribbon (Disk I/O, Network & Proxy, Battery, Thermal), Top 5 Processes, and System Care snapshot.
-- **Clean (`⌘2`)**: Three lenses (**System & App Caches**, **Installers**, **Build Artifacts**) with proportional category bars, home-abbreviated (`~/`) path rows, a collapsible right-hand **Path Safety Inspector** (`⌘⌥I`), and a floating frosted **SafeCollectorBar**.
+- **Clean (`⌘2`)**: Three lenses (**System & App Caches**, **Installers**, **Build Artifacts**) with proportional category bars, 30+ localized categories, strict parent-child byte consistency, home-abbreviated (`~/`) path rows, a collapsible right-hand **Path Safety Inspector** (`⌘⌥I`), and a floating frosted **SafeCollectorBar**.
 
 ### 2. Disk (`⌘3`), Apps (`⌘4`) & Care (`⌘5`)
 
@@ -162,12 +197,12 @@ APP_VERSION=1.1.1 ./scripts/build-dmg.sh
       <img src="docs/assets/settings-native-light.jpg" alt="Embedded Studio Settings — Appearance & Theme" />
     </td>
     <td width="36%">
-      <img src="docs/assets/menubar-hud-dark.jpg" alt="Menu Bar HUD Dark" />
+      <img src="docs/assets/menubar-hud-dark.jpg" alt="MoleDesktop v1.2 Floating Control Center — Dark Appearance" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Embedded Settings (⌘,)</strong> — Floating frosted sidebar island, live miniature preview &amp; 6×4 theme studio</sub></td>
-    <td align="center"><sub><strong>Menu Bar HUD</strong> — Live triad metrics, timed Keep Screen On &amp; Clean Screen</sub></td>
+    <td align="center"><sub><strong>Embedded Settings (⌘,)</strong> — Floating frosted sidebar island, live HUD layout choreography &amp; 6×4 theme studio</sub></td>
+    <td align="center"><sub><strong>Floating Control Center (Dark)</strong> — 4-ring metrics, fan control, Quick Actions &amp; system triad</sub></td>
   </tr>
 </table>
 
@@ -182,7 +217,7 @@ APP_VERSION=1.1.1 ./scripts/build-dmg.sh
 ## Dynamic Themes (OKLCH Prism Engine)
 
 <div align="center">
-  <img src="docs/assets/themes-showcase.jpg" alt="MoleDesktop v1.1 4-Theme Matrix Showcase" width="96%" />
+  <img src="docs/assets/themes-showcase.jpg" alt="MoleDesktop v1.2 4-Theme Matrix Showcase" width="96%" />
   <br />
   <sub><strong>OKLCH Dynamic Theme Matrix</strong> — Nordic Cobalt Vivid · Warm Amber Soft (with warning-hue separation) · Twilight Indigo Tinted Dark · Pure Monochrome Dark</sub>
 </div>
@@ -191,7 +226,7 @@ APP_VERSION=1.1.1 ./scripts/build-dmg.sh
 
 ## Safety-First Architecture
 
-MoleDesktop treats every filesystem mutation as a verified transaction rather than a raw shell pipe:
+MoleDesktop treats every filesystem, hardware, and audio operation as a verified, reversible contract rather than an unchecked shell pipe:
 
 | Safeguard | Engineering Mechanism |
 | :--- | :--- |
@@ -201,6 +236,8 @@ MoleDesktop treats every filesystem mutation as a verified transaction rather th
 | **TOCTOU File Identity Verification** | Every target captures a `FileIdentitySnapshot` (device ID, inode, mtime, type). Before moving to Trash, `PathSafetyGuard` re-verifies identity and aborts on late swaps or symlink redirections. |
 | **Fail-Closed Whitelists** | Evaluates `~` and `$HOME` rules across Clean, Care, and App Uninstall whitelists (strictly separated from Project Scan Roots) and blocks execution if a whitelist file cannot be safely parsed. |
 | **Protected Directory Guidance (D3)** | Protected parents (`~/Library`, `/System`, `~/.ssh`) render `ProtectedDirectoryBanner`, locking whole-folder deletion while offering one-click **Drill Down** and **Reveal in Finder**. |
+| **Strict SMC Fan-Key Whitelist & Auto-Restore** | The precompiled Universal `mole-smc-helper` strictly limits SMC writes to fan control keys (`F*Tg`, `F*Md`, `FS! `) with RPM bounds validation, and MoleDesktop automatically restores macOS automatic thermal control on exit or reset. |
+| **Driverless CoreAudio, Opt-In Zero-Nag & Zero-Allocation C11 DSP** | Multi-output runs on native CoreAudio aggregate devices with zero virtual drivers; per-app Process Tap stays completely dormant until explicitly toggled on (zero startup TCC prompts), processes audio through lock-free zero-allocation C11 DSP (`CMoleAudioDSP`), and tears down all taps while restoring the original default output on exit. |
 | **Multi-Path Clean Screen Escape** | Multi-display blackout & input lock guarantees three independent exits: hold **`Esc` for `1.5s`**, press **`⌘Q`**, or press **`⌃⌥Esc`**. |
 
 ---
@@ -219,7 +256,7 @@ MoleDesktop treats every filesystem mutation as a verified transaction rather th
 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>I</kbd> | Workbench | Show or hide right **Inspector** |
 | <kbd>⌘</kbd> <kbd>F</kbd> | Active List | Focus in-context list filter |
 | <kbd>⌘</kbd> <kbd>R</kbd> | Active Workspace | Refresh or rescan current workspace |
-| <kbd>⌘</kbd> <kbd>W</kbd> | Main Window | Close window and stay resident in Menu Bar HUD |
+| <kbd>⌘</kbd> <kbd>W</kbd> | Main Window | Close window and stay resident in Floating Control Center |
 | Hold <kbd>Esc</kbd> (`1.5s`) / <kbd>⌘</kbd> <kbd>Q</kbd> / <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd> | Clean Screen | Exit display blackout & unlock input |
 
 ---
@@ -228,24 +265,25 @@ MoleDesktop treats every filesystem mutation as a verified transaction rather th
 
 ```text
 MoleDesktop/
-├── Package.swift                  # SwiftPM manifest (macOS 14+, MoleDesktopCore + MoleDesktop + Tests)
+├── Package.swift                  # SwiftPM manifest (macOS 14+, CMoleAudioDSP + MoleDesktopCore + MoleDesktop + Tests)
 ├── Sources/
-│   ├── MoleDesktopCore/           # Pure-Swift domain, OKLCH PrismColorEngine, L10n, CLI parser & TOCTOU safety
-│   │   ├── Design/                # PrismColorEngine (6×4×3 OKLCH) & LocalizationStore (zh-Hans / en)
-│   │   ├── Models/                # SystemStatus, Clean, Software, Optimize, Disk & immutable ExecutionPlans
-│   │   └── Services/              # MoleCLI, PathSafetyGuard, PathFormatting, Clean/Disk/Software/Optimize services
-│   └── MoleDesktop/               # Native SwiftUI + AppKit desktop studio & Menu Bar HUD
-│       ├── DesignSystem/          # MeridianSurface, ThemeStore, WorkbenchChrome, Meters & SafeCollectorBar
+│   ├── CMoleAudioDSP/             # Lock-free, zero-allocation C11 real-time DSP engine (gain ramp, 200% soft limiter, delay line)
+│   ├── MoleDesktopCore/           # Pure-Swift domain, OKLCH PrismColorEngine, L10n, CLI parser, SMC/Audio & TOCTOU safety
+│   │   ├── Design/                # PrismColorEngine (6×4×3 OKLCH), MonotoneSpline, PrismHoverRegistry & LocalizationStore
+│   │   ├── Models/                # SystemStatus, HUDPreferences, AudioRouting, Clean, Software, Optimize, Disk & ExecutionPlans
+│   │   └── Services/              # MoleCLI, PathSafetyGuard, ThermalAndFanService (mole-smc-helper source), MultiOutput/ProcessAudio, Network/BT & Clean/Disk/Software/Optimize
+│   └── MoleDesktop/               # Native SwiftUI + AppKit desktop studio & Liquid Glass Floating Control Center
+│       ├── DesignSystem/          # MeridianSurface, ThemeStore, WorkbenchChrome, PermissionDragGuide, Meters & SafeCollectorBar
 │       ├── Shell/                 # MeridianTopBarView, WorkbenchRootView & CommandPaletteOverlay
-│       ├── State/                 # Isolated @Observable stores (Telemetry, Storage, Software, KeepAwake)
-│       └── Views/                 # Overview, Clean, Disk, Apps, Care, Embedded Settings & MenuBarHUDView
+│       ├── State/                 # Isolated @Observable stores (Telemetry, HUDTelemetry, ThermalFan, AudioRouting, SystemControls, Storage, Software, KeepAwake)
+│       └── Views/                 # Overview, Clean, Disk, Apps, Care, Embedded Settings & HUD/ (Liquid Glass Control Center drawers)
 ├── Tests/
-│   └── MoleDesktopTests/          # 72 unit tests (48-theme WCAG contrast, L10n, hover engine, uninstall escalation, TOCTOU safety & plans)
+│   └── MoleDesktopTests/          # 100 unit tests (Floating HUD, fan curves, CoreAudio DSP, 48-theme WCAG contrast, L10n, hover engine, uninstall escalation, TOCTOU safety & plans)
 ├── packaging/
 │   └── homebrew/moledesktop.rb    # Official Homebrew Cask definition
 └── scripts/
     ├── install.sh                 # Zero-friction one-line macOS installer (SHA-256 + quarantine removal)
-    ├── build-app.sh               # Release builder, icon packager, bundled Mole CLI & strict ad-hoc codesign
+    ├── build-app.sh               # Release builder, icon packager, bundled Mole CLI, Universal mole-smc-helper & strict ad-hoc codesign
     ├── build-dmg.sh               # Drag-to-install Retina DMG generator & SHA-256 output
     └── update-cask.sh             # Automated Homebrew Cask version & checksum updater
 ```

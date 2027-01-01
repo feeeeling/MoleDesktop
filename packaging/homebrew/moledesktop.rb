@@ -1,7 +1,7 @@
 cask "moledesktop" do
   version "1.2.0"
   # Updated automatically by scripts/update-cask.sh upon release
-  sha256 "2e050f7f135b618b0763fd653b4280868279a467eb4f0b4477b425643ba01853"
+  sha256 "3bbf0f136dbc8744abc75ffc57f66b3a68742bb91618bfd365668e89c4ff042e"
 
   url "https://github.com/feeeeling/MoleDesktop/releases/download/v#{version}/MoleDesktop-#{version}-arm64.dmg",
       verified: "github.com/feeeeling/MoleDesktop/"
