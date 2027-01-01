@@ -127,16 +127,7 @@ struct StoragePathInspectorView: View {
     }
 
     private func localizedCategoryName(_ raw: String) -> String {
-        guard l10n.isChinese else { return raw }
-        switch raw {
-        case "Xcode DerivedData & Simulators": return "Xcode 构建缓存与模拟器"
-        case "User Application Caches": return "用户应用缓存"
-        case "Browser & WebKit Caches": return "浏览器与 WebKit 缓存"
-        case "Homebrew & Dev Tool Caches": return "Homebrew 与开发工具缓存"
-        case "Trash & Old Installers (.dmg/.pkg)": return "旧安装包与磁盘映像 (.dmg/.pkg)"
-        case "System Logs & Crash Reports": return "系统日志与崩溃报告"
-        default: return raw
-        }
+        L10n.cleanCategoryName(raw, l10n.resolved)
     }
 
     private func safetyDescription(for guidance: ProtectedPathGuidance) -> String {
@@ -153,7 +144,7 @@ struct StoragePathInspectorView: View {
     private func categoryInspector(_ category: CleanCategory) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             WorkbenchInspectorHeader(
-                title: category.name,
+                title: localizedCategoryName(category.name),
                 subtitle: category.files.isEmpty
                     ? l10n.count(category.summaryItems.count, zhUnit: "项摘要", enSingular: "summary item")
                     : l10n.tr("已选 \(category.selectedFileCount) / \(category.files.count) 条路径", "\(category.selectedFileCount) of \(category.files.count) paths checked")

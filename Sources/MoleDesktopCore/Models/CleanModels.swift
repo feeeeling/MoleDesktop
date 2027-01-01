@@ -226,8 +226,15 @@ public struct CleanCategory: Identifiable, Sendable, Equatable {
             .reduce(0) { $0 + $1.estimatedBytes }
     }
 
+    /// Unified category size display:
+    /// When exact expandable `files` are present, always report their deduplicated total so the parent
+    /// category row matches its expanded path list and remaining reclaimable total.
+    /// Fall back to CLI `summaryEstimatedBytes` only when no per-path detail list is attached.
     public var displayEstimatedBytes: Int64 {
-        max(totalFileBytes, summaryEstimatedBytes)
+        if !files.isEmpty {
+            return totalFileBytes
+        }
+        return summaryEstimatedBytes
     }
 
     public var hasCleanableContent: Bool {
@@ -280,6 +287,50 @@ public struct CleanScanResult: Sendable, Equatable {
 
     public var selectedTotalBytes: Int64 {
         StorageDeduplicationIndex.deduplicatedByteTotal(for: allSelectedFiles)
+    }
+
+    /// Returns an updated scan snapshot with successfully trashed paths pruned and category/overall
+    /// byte totals recomputed consistently so parent rows never linger with stale pre-clean estimates.
+    public func removingTrashedPaths(
+        _ trashedPaths: Set<String>,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> CleanScanResult {
+        guard !trashedPaths.isEmpty else { return self }
+        let normalizedTrashed = Set(
+            trashedPaths.map { PathSafetyGuard.expandAndStandardize($0, homeDirectory: homeDirectory) }
+        )
+
+        var updated = self
+        var newCategories: [CleanCategory] = []
+        newCategories.reserveCapacity(categories.count)
+
+        for var category in categories {
+            let hadFiles = !category.files.isEmpty
+            if hadFiles {
+                let remaining = category.files.filter { entry in
+                    let std = PathSafetyGuard.expandAndStandardize(entry.path, homeDirectory: homeDirectory)
+                    return !normalizedTrashed.contains(std)
+                }
+                if remaining.count != category.files.count {
+                    category.files = remaining
+                    if remaining.isEmpty {
+                        // All cleanable paths in this category were trashed; clear stale cleanable summary estimates.
+                        category.summaryItems = category.summaryItems.filter { $0.kind != .cleanable }
+                    }
+                }
+            }
+            newCategories.append(category)
+        }
+
+        updated.categories = newCategories
+        let recomputedBytes = newCategories.reduce(Int64(0)) { $0 + $1.displayEstimatedBytes }
+        let allRemainingFiles = newCategories.flatMap(\.files)
+        updated.potentialSpaceBytes = recomputedBytes
+        updated.potentialSpaceText = ByteFormatting.format(recomputedBytes)
+        if !allRemainingFiles.isEmpty || categories.contains(where: { !$0.files.isEmpty }) {
+            updated.totalItemCount = allRemainingFiles.count
+        }
+        return updated
     }
 }
 

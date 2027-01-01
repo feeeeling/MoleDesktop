@@ -187,53 +187,25 @@ extension StorageWorkbenchStore {
         noun: String,
         wasCancelled: Bool = false,
         plannedCount: Int? = nil,
-        unprocessedPaths: [String] = []
+        unprocessedPaths: [String] = [],
+        language: ResolvedLanguage = .en
     ) -> WorkbenchFeedbackBanner {
-        let trashed = report.trashedCount
-        let reasons = report.failureReasons
-        let plural = trashed == 1 ? noun : "\(noun)s"
-
-        // Build complete per-item audit details (succeeded, pre-blocked/failed, and unprocessed on cancel)
-        var auditLines: [String] = []
-        for outcome in report.outcomes where outcome.didMoveToTrash {
-            auditLines.append("Trashed · \(outcome.path)")
-        }
-        for reason in reasons {
-            auditLines.append("Blocked/Failed · \(reason)")
-        }
-        for pending in unprocessedPaths {
-            auditLines.append("Not Processed (Cancelled) · \(pending)")
-        }
-
-        if wasCancelled {
-            let total = plannedCount ?? (report.outcomes.count + unprocessedPaths.count)
-            let remaining = unprocessedPaths.isEmpty ? max(0, total - report.outcomes.count) : unprocessedPaths.count
-            let msg = trashed > 0
-                ? "Cancelled after moving \(trashed) \(plural) to Trash (\(ByteFormatting.format(report.freedBytes))); \(remaining) not processed."
-                : "Operation cancelled before moving items to Trash (\(remaining) not processed)."
-            return WorkbenchFeedbackBanner(msg, details: auditLines, tone: .warning)
-        }
-
-        if reasons.isEmpty && trashed > 0 {
-            return WorkbenchFeedbackBanner(
-                "Moved \(trashed) \(plural) to Trash (\(ByteFormatting.format(report.freedBytes))).",
-                details: auditLines,
-                tone: .success
-            )
-        }
-
-        if trashed == 0 {
-            return WorkbenchFeedbackBanner(
-                reasons.first ?? "No \(noun)s moved to Trash.",
-                details: auditLines.isEmpty ? reasons : auditLines,
-                tone: .warning
-            )
-        }
-
+        let trashedPaths = report.outcomes.filter(\.didMoveToTrash).map(\.path)
+        let summary = L10n.trashReceiptSummary(
+            trashedCount: report.trashedCount,
+            freedBytes: report.freedBytes,
+            failureReasons: report.failureReasons,
+            trashedPaths: trashedPaths,
+            noun: noun,
+            wasCancelled: wasCancelled,
+            plannedCount: plannedCount,
+            unprocessedPaths: unprocessedPaths,
+            language: language
+        )
         return WorkbenchFeedbackBanner(
-            "Moved \(trashed) \(plural) to Trash (\(ByteFormatting.format(report.freedBytes))); \(reasons.count) blocked or failed.",
-            details: auditLines,
-            tone: .warning
+            summary.message,
+            details: summary.details,
+            tone: summary.isSuccess ? .success : .warning
         )
     }
 }

@@ -6,6 +6,7 @@ public struct HairlineDivider: View {
     public enum Emphasis: Sendable { case subtle, strong }
 
     @Environment(\.meridianTheme) private var theme
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -22,9 +23,15 @@ public struct HairlineDivider: View {
         let calibrated = max(1.0, (scale * 0.75).rounded()) / scale
         let increased = contrast == .increased
         let thickness = increased ? max(1.0, calibrated) : calibrated
-        let color = increased
-            ? theme.controlBorder
-            : (emphasis == .strong ? theme.inkPrimary.opacity(0.20) : theme.hairline)
+        let color: Color = {
+            if increased { return theme.controlBorder }
+            if hudUsesLiquidGlass {
+                return emphasis == .strong
+                    ? Color.primary.opacity(theme.isDark ? 0.14 : 0.10)
+                    : Color.primary.opacity(theme.isDark ? 0.085 : 0.055)
+            }
+            return emphasis == .strong ? theme.inkPrimary.opacity(0.20) : theme.hairline
+        }()
 
         Rectangle()
             .fill(color)
@@ -36,6 +43,7 @@ public struct HairlineDivider: View {
 /// Compact keyboard shortcut keycap hint (e.g. ⌘K, ⌘⌥I).
 public struct KeycapHint: View {
     @Environment(\.meridianTheme) private var theme
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorSchemeContrast) private var contrast
     private let keys: String
@@ -45,14 +53,20 @@ public struct KeycapHint: View {
     public var body: some View {
         let stroke = contrast == .increased ? 1.0 : max(0.75, 1.0 / max(displayScale, 1.0))
         let shape = RoundedRectangle(cornerRadius: MeridianMetrics.keycapRadius, style: .continuous)
+        let fill: Color = hudUsesLiquidGlass
+            ? Color.primary.opacity(theme.isDark ? 0.07 : 0.048)
+            : theme.inset
+        let border: Color = hudUsesLiquidGlass
+            ? Color.primary.opacity(theme.isDark ? 0.11 : 0.085)
+            : theme.controlBorder.opacity(0.65)
         Text(keys)
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(.system(size: 10, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(theme.inkSecondary)
+            .foregroundStyle(hudUsesLiquidGlass ? theme.inkPrimary.opacity(0.64) : theme.inkSecondary)
             .padding(.horizontal, 5.5)
             .frame(minWidth: 20, minHeight: 19)
-            .background(theme.inset, in: shape)
-            .overlay(shape.strokeBorder(theme.controlBorder.opacity(0.65), lineWidth: stroke))
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(border, lineWidth: stroke))
             .accessibilityHidden(true)
     }
 }

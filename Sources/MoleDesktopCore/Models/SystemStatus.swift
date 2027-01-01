@@ -163,6 +163,11 @@ public struct StatusSnapshot: Codable, Sendable, Equatable {
         disks.first(where: { $0.mount == "/" }) ?? disks.first
     }
 
+    /// First valid, non-negative GPU utilization percentage (filters `-1.0` / NaN sentinel values on Apple Silicon).
+    public var primaryValidGPUUsage: Double? {
+        gpu?.compactMap(\.validUsage).first
+    }
+
     // MARK: - Explicit Telemetry Availability & Optional Accessors (R3-20)
 
     /// True when running in basic native fallback mode or when extended CLI sensors are absent.
@@ -338,6 +343,12 @@ public struct GPUMetric: Codable, Sendable, Equatable {
         self.name = name
         self.usage = usage
         self.coreCount = coreCount
+    }
+
+    /// Returns clamped GPU usage in `[0, 100]` when reported as a valid non-negative reading, or `nil` for unavailable sentinels (e.g. `-1.0`).
+    public var validUsage: Double? {
+        guard usage.isFinite && usage >= 0 else { return nil }
+        return min(100.0, usage)
     }
 }
 

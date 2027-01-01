@@ -46,6 +46,8 @@ final class StorageWorkbenchStore {
     var lastTrashUnprocessedPaths: [String] = []
     /// Execution receipt banner (persists across automatic post-commit rescans, `R3-08`).
     var feedbackBanner: WorkbenchFeedbackBanner?
+    /// True when `feedbackBanner` mirrors `lastTrashReport` so `CleanView` avoids rendering duplicate banners.
+    var isFeedbackBannerMirroredByReceipt: Bool = false
     /// Independent scan warning/error banner so rescan failures never overwrite execution receipts (`R3-08`).
     var scanWarningBanner: WorkbenchFeedbackBanner?
     /// Invalidates stale previews after scan failures so outdated results can never be committed (`R3-06`).
@@ -91,17 +93,34 @@ final class StorageWorkbenchStore {
     @ObservationIgnored var analyzeGeneration: UInt64 = 0
     @ObservationIgnored var onWhitelistMutated: (() -> Void)?
     @ObservationIgnored var onEnvironmentShouldRefresh: (() -> Void)?
+    @ObservationIgnored var languageProvider: @MainActor () -> ResolvedLanguage
+
+    var currentLanguage: ResolvedLanguage {
+        languageProvider()
+    }
 
     init(
         cleanService: CleanService = CleanService(),
         diskAnalyzer: DiskAnalyzerService = DiskAnalyzerService(),
-        whitelistService: WhitelistService = WhitelistService()
+        whitelistService: WhitelistService = WhitelistService(),
+        languageProvider: @escaping @MainActor () -> ResolvedLanguage = { .en }
     ) {
         self.cleanService = cleanService
         self.diskAnalyzer = diskAnalyzer
         self.whitelistService = whitelistService
+        self.languageProvider = languageProvider
         self.projectScanRoots = whitelistService.loadProjectScanRoots(includeDefaultFallback: true)
         reloadCleanProtectionRules()
+    }
+
+    func dismissLastTrashReceipt() {
+        lastTrashReport = nil
+        lastTrashPlanID = nil
+        lastTrashPlanSource = nil
+        if isFeedbackBannerMirroredByReceipt {
+            feedbackBanner = nil
+            isFeedbackBannerMirroredByReceipt = false
+        }
     }
 
     deinit {
@@ -172,7 +191,9 @@ final class StorageWorkbenchStore {
                 working.files = selectedFiles
             }
             guard !query.isEmpty else { return working }
-            if working.name.localizedCaseInsensitiveContains(query) { return working }
+            if working.name.localizedCaseInsensitiveContains(query)
+                || L10n.cleanCategoryName(working.name, currentLanguage).localizedCaseInsensitiveContains(query)
+            { return working }
             let matchedFiles = working.files.filter {
                 $0.fileName.localizedCaseInsensitiveContains(query) || $0.path.localizedCaseInsensitiveContains(query)
             }

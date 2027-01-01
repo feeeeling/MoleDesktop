@@ -19,6 +19,7 @@ public struct CapacitySegment: Identifiable, Sendable {
 /// rolling `.numericText` score, 13 reactive precision ticks, and delicate specular gloss.
 public struct HealthMeridianGauge: View {
     @Environment(\.meridianTheme) private var theme
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
     @Environment(LocalizationStore.self) private var l10n
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
@@ -41,9 +42,13 @@ public struct HealthMeridianGauge: View {
     }
 
     private var arcColor: Color {
-        if score >= 80 { return theme.primaryFill }
-        if score >= 60 { return theme.warningFill }
-        return theme.dangerFill
+        if score >= 80 {
+            return hudUsesLiquidGlass
+                ? theme.primaryFill.opacity(theme.isDark ? 0.80 : 0.78)
+                : theme.primaryFill
+        }
+        if score >= 60 { return theme.warningFill.opacity(hudUsesLiquidGlass ? 0.85 : 1.0) }
+        return theme.dangerFill.opacity(hudUsesLiquidGlass ? 0.88 : 1.0)
     }
 
     private var labelColor: Color {
@@ -55,37 +60,20 @@ public struct HealthMeridianGauge: View {
     public var body: some View {
         let fraction = max(0, min(1, effectiveScore / 100.0))
         let activeTicks = Int((fraction * 12.0).rounded())
+        let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
 
         ZStack {
             // Track Arc
             Circle()
                 .trim(from: 0, to: 240.0 / 360.0)
-                .stroke(theme.inset, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+                .stroke(glass.meterTrackFill, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
                 .rotationEffect(.degrees(150))
 
-            // Primary Value Arc
+            // Primary Value Arc (clean, minimal, no extra stroke overlay)
             Circle()
                 .trim(from: 0, to: (240.0 / 360.0) * fraction)
                 .stroke(arcColor, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
                 .rotationEffect(.degrees(150))
-
-            // Restrained Specular Highlight Sheen (optical polish, zero neon bloom)
-            if fraction > 0.02 {
-                Circle()
-                    .trim(from: 0.008, to: max(0.008, (240.0 / 360.0) * fraction - 0.008))
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(theme.isDark ? 0.24 : 0.30),
-                                Color.white.opacity(0.04)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        style: StrokeStyle(lineWidth: max(1.5, strokeWidth * 0.34), lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(150))
-            }
 
             // 13 Precision Radial Ticks
             if size >= 84 {
@@ -146,6 +134,7 @@ public struct HealthMeridianGauge: View {
 /// and parent legend synchronization. Preserves 100% backward compatibility with `init(totalBytes:segments:height:)`.
 public struct SegmentedCapacityBar: View {
     @Environment(\.meridianTheme) private var theme
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let totalBytes: Int64
@@ -188,7 +177,7 @@ public struct SegmentedCapacityBar: View {
 
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.inset)
+                    .fill(HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass).meterTrackFill)
 
                 HStack(spacing: gap) {
                     ForEach(Array(activeSegments.enumerated()), id: \.element.id) { index, seg in

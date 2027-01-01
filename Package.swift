@@ -19,11 +19,22 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "CMoleAudioDSP",
+            path: "Sources/CMoleAudioDSP",
+            publicHeadersPath: "include"
+        ),
+        .target(
             name: "MoleDesktopCore",
+            dependencies: ["CMoleAudioDSP"],
             path: "Sources/MoleDesktopCore",
             linkerSettings: [
                 .linkedFramework("IOKit"),
-                .linkedFramework("AppKit")
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("CoreWLAN"),
+                .linkedFramework("SystemConfiguration"),
+                .linkedFramework("IOBluetooth"),
+                .linkedFramework("CoreBluetooth")
             ]
         ),
         .executableTarget(

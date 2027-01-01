@@ -57,13 +57,20 @@ final class AppState {
     let theme: ThemeStore
     let l10n: LocalizationStore
     let navigation: WorkbenchNavigationStore
+    let hudPreferences: HUDPreferencesStore
     let telemetry: TelemetryStore
+    let thermalFan: ThermalFanStore
+    let hudTelemetry: HUDTelemetryCoordinator
+    let systemControls: SystemControlsStore
+    let audioRouting: AudioRoutingStore
     let keepAwake: KeepAwakeStore
     let storage: StorageWorkbenchStore
     let softwareMaintenance: SoftwareMaintenanceStore
 
     var selectedSettingsSection: SettingsSection = .general
     var cleanScreenActive = false
+    var activeCleanInputMode: CleanInputMode? = nil
+    var cleanKeyboardNeedsAccessibilityPrompt = false
 
     @ObservationIgnored private let cleanScreenController = CleanScreenController()
     @ObservationIgnored private var localeObserver: NSObjectProtocol?
@@ -73,16 +80,63 @@ final class AppState {
         startLiveServices: Bool = true,
         defaults: UserDefaults = .standard
     ) {
-        self.theme = ThemeStore(defaults: defaults)
-        self.l10n = LocalizationStore(defaults: defaults)
-        self.navigation = WorkbenchNavigationStore()
-        self.telemetry = TelemetryStore()
-        self.keepAwake = KeepAwakeStore()
-        self.storage = StorageWorkbenchStore(whitelistService: whitelistService)
-        self.softwareMaintenance = SoftwareMaintenanceStore(whitelistService: whitelistService)
+        let themeStore = ThemeStore(defaults: defaults)
+        let l10nStore = LocalizationStore(defaults: defaults)
+        let navStore = WorkbenchNavigationStore()
+        let hudPrefs = HUDPreferencesStore(defaults: defaults)
+        let telemetryStore = TelemetryStore(initialMenuBarStyle: hudPrefs.legacyMenuBarMetricStyle)
+        let thermalStore = ThermalFanStore(
+            defaults: defaults,
+            languageProvider: { [weak l10nStore] in l10nStore?.resolved ?? .en }
+        )
+        let hudCoord = HUDTelemetryCoordinator(
+            preferences: hudPrefs,
+            telemetry: telemetryStore,
+            thermalFan: thermalStore,
+            languageProvider: { [weak l10nStore] in l10nStore?.resolved ?? .en },
+            startLoop: startLiveServices
+        )
+        let sharedAudioControl = AudioControlService()
+        let controlsStore = SystemControlsStore(
+            audioService: sharedAudioControl,
+            languageProvider: { [weak l10nStore] in l10nStore?.resolved ?? .en },
+            startObservingAudio: startLiveServices
+        )
+        let audioRoutingStore = AudioRoutingStore(
+            preferences: hudPrefs,
+            audioControl: sharedAudioControl,
+            onAudioHardwareChanged: { [weak controlsStore] in
+                controlsStore?.refreshAudioNow()
+            },
+            startLiveServices: startLiveServices
+        )
+        let keepAwakeStore = KeepAwakeStore()
+        let storageStore = StorageWorkbenchStore(
+            whitelistService: whitelistService,
+            languageProvider: { [weak l10nStore] in l10nStore?.resolved ?? .en }
+        )
+        let softwareStore = SoftwareMaintenanceStore(whitelistService: whitelistService)
+
+        self.theme = themeStore
+        self.l10n = l10nStore
+        self.navigation = navStore
+        self.hudPreferences = hudPrefs
+        self.telemetry = telemetryStore
+        self.thermalFan = thermalStore
+        self.hudTelemetry = hudCoord
+        self.systemControls = controlsStore
+        self.audioRouting = audioRoutingStore
+        self.keepAwake = keepAwakeStore
+        self.storage = storageStore
+        self.softwareMaintenance = softwareStore
 
         AppState.active = self
 
+        self.telemetry.onLegacyMenuBarStyleChanged = { [weak hudPrefs] style in
+            if hudPrefs?.legacyMenuBarMetricStyle != style {
+                hudPrefs?.legacyMenuBarMetricStyle = style
+            }
+        }
         self.storage.onWhitelistMutated = { [weak self] in
             self?.softwareMaintenance.reloadProtectionAndScanConfig()
         }
@@ -110,8 +164,12 @@ final class AppState {
             self.softwareMaintenance.refreshEnvironment()
             self.theme.applySystemAppearance()
             self.theme.applyRuntimeAppIcon()
+            Task { @MainActor [weak self] in
+                await self?.systemControls.refreshAll()
+            }
         } else {
             self.telemetry.stopPolling()
+            self.hudTelemetry.stopPollingLoop()
         }
     }
 
@@ -156,16 +214,45 @@ final class AppState {
     }
 
     func startCleanScreen() {
-        cleanScreenActive = true
-        cleanScreenController.activate(language: l10n.resolved) { [weak self] in
+        cleanKeyboardNeedsAccessibilityPrompt = false
+        let result = cleanScreenController.activate(mode: .cleanScreen, language: l10n.resolved) { [weak self] in
             Task { @MainActor in
                 self?.cleanScreenActive = false
+                self?.activeCleanInputMode = nil
             }
         }
+        if case .activated = result {
+            cleanScreenActive = true
+            activeCleanInputMode = .cleanScreen
+        }
+    }
+
+    @discardableResult
+    func startCleanKeyboard(blockPointer: Bool? = nil) -> CleanInputActivationResult {
+        let shouldBlockPointer = blockPointer ?? hudPreferences.blockPointerDuringKeyboardClean
+        let mode: CleanInputMode = .cleanKeyboard(blockPointer: shouldBlockPointer)
+        let result = cleanScreenController.activate(mode: mode, language: l10n.resolved) { [weak self] in
+            Task { @MainActor in
+                self?.cleanScreenActive = false
+                self?.activeCleanInputMode = nil
+            }
+        }
+        switch result {
+        case .activated:
+            cleanKeyboardNeedsAccessibilityPrompt = false
+            cleanScreenActive = true
+            activeCleanInputMode = mode
+        case .requiresAccessibilityPermission:
+            cleanKeyboardNeedsAccessibilityPrompt = true
+        case .alreadyActive:
+            break
+        }
+        return result
     }
 
     func stopCleanScreenIfNeeded() {
         cleanScreenController.deactivate()
+        activeCleanInputMode = nil
     }
 
     func refreshCurrentView() {

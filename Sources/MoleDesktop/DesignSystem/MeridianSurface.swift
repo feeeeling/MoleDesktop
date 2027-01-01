@@ -74,6 +74,7 @@ public extension View {
 public struct PrismCard<Content: View>: View {
     @Environment(\.meridianTheme) private var theme
     @Environment(\.meridianSurfaceLevel) private var parentLevel
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -104,14 +105,25 @@ public struct PrismCard<Content: View>: View {
         let resolvedLevel = explicitLevel ?? parentLevel.next
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let onePx = 1.0 / max(displayScale, 1.0)
-        let strokeColor = contrast == .increased ? theme.controlBorder : theme.cardOpticalStroke
-        let strokeWidth = contrast == .increased ? 1.0 : onePx
+        let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
 
         content
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-            .background(theme.surfaceColor(for: resolvedLevel), in: shape)
-            .overlay(shape.strokeBorder(strokeColor, lineWidth: strokeWidth))
+            .background(
+                hudUsesLiquidGlass ? glass.cardFill : theme.surfaceColor(for: resolvedLevel),
+                in: shape
+            )
+            .overlay {
+                if hudUsesLiquidGlass && contrast != .increased {
+                    shape.strokeBorder(glass.cardBorderGradient, lineWidth: max(0.5, onePx))
+                } else {
+                    shape.strokeBorder(
+                        contrast == .increased ? theme.controlBorder : theme.cardOpticalStroke,
+                        lineWidth: contrast == .increased ? 1.0 : onePx
+                    )
+                }
+            }
             .prismShadow(shadow)
             .environment(\.meridianSurfaceLevel, resolvedLevel)
     }
@@ -121,6 +133,7 @@ public struct PrismCard<Content: View>: View {
 public struct PrismBlock<Content: View>: View {
     @Environment(\.meridianTheme) private var theme
     @Environment(\.meridianSurfaceLevel) private var parentLevel
+    @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
 
     private let padding: CGFloat
     private let cornerRadius: CGFloat
@@ -139,9 +152,13 @@ public struct PrismBlock<Content: View>: View {
     public var body: some View {
         let level = parentLevel.next
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
         content
             .padding(padding)
-            .background(theme.surfaceColor(for: level), in: shape)
+            .background(
+                hudUsesLiquidGlass ? glass.wellFill : theme.surfaceColor(for: level),
+                in: shape
+            )
             .environment(\.meridianSurfaceLevel, level)
     }
 }

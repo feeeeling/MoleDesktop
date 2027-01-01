@@ -24,16 +24,23 @@ final class TelemetryStore {
     var menuBarMetricStyle: MenuBarMetricStyle {
         didSet {
             UserDefaults.standard.set(menuBarMetricStyle.rawValue, forKey: Self.metricStyleDefaultsKey)
+            onLegacyMenuBarStyleChanged?(menuBarMetricStyle)
         }
     }
 
     @ObservationIgnored private let statusService: SystemStatusService
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored var onLegacyMenuBarStyleChanged: ((MenuBarMetricStyle) -> Void)?
 
-    init(statusService: SystemStatusService = SystemStatusService()) {
+    init(
+        statusService: SystemStatusService = SystemStatusService(),
+        initialMenuBarStyle: MenuBarMetricStyle? = nil
+    ) {
         self.statusService = statusService
-        let savedStyle = UserDefaults.standard.string(forKey: Self.metricStyleDefaultsKey)
-            .flatMap(MenuBarMetricStyle.init(rawValue:)) ?? .diskFree
+        let savedStyle = initialMenuBarStyle
+            ?? UserDefaults.standard.string(forKey: Self.metricStyleDefaultsKey)
+                .flatMap(MenuBarMetricStyle.init(rawValue:))
+            ?? .diskFree
         self.menuBarMetricStyle = savedStyle
 
         let initial = statusService.instantNativeSnapshot()
@@ -61,6 +68,52 @@ final class TelemetryStore {
         case .iconOnly:
             return ""
         }
+    }
+
+    /// Computes primary + secondary compact lines and severity tone for upgraded v1.2 Menu Bar styles.
+    func menuBarDisplayContent(
+        config: MenuBarDisplayConfig,
+        thermal: ThermalAndFanSnapshot,
+        unit: TemperatureUnit
+    ) -> (topLine: String, bottomLine: String?, severity: MenuBarMetricSeverity) {
+        let rendered = MenuBarDisplayFormatter.render(
+            snapshot: snapshot,
+            config: config,
+            thermal: thermal,
+            unit: unit
+        )
+        return (rendered.topLine, rendered.bottomLine, rendered.severity)
+    }
+
+    /// Merges fast non-blocking native telemetry from `HUDTelemetryCoordinator` while preserving richer CLI hardware metadata.
+    func mergeLiveNativeMetrics(
+        cpu: CPUMetrics,
+        memory: MemoryMetrics,
+        diskIO: DiskIOMetrics?,
+        network: [NetworkMetric]?,
+        thermal: ThermalMetrics?,
+        topProcesses: [ProcessMetric]?
+    ) {
+        var merged = snapshot
+        // Preserve P/E core counts from CLI when native sample omitted them
+        var updatedCPU = cpu
+        if updatedCPU.pCoreCount == nil { updatedCPU.pCoreCount = merged.cpu.pCoreCount }
+        if updatedCPU.eCoreCount == nil { updatedCPU.eCoreCount = merged.cpu.eCoreCount }
+        merged.cpu = updatedCPU
+
+        var updatedMem = memory
+        if updatedMem.swapUsed == nil { updatedMem.swapUsed = merged.memory.swapUsed }
+        if updatedMem.swapTotal == nil { updatedMem.swapTotal = merged.memory.swapTotal }
+        merged.memory = updatedMem
+
+        if let diskIO { merged.diskIO = diskIO }
+        if let network, !network.isEmpty { merged.network = network }
+        if let thermal, thermal.hasAnySensorReading { merged.thermal = thermal }
+        if let topProcesses, !topProcesses.isEmpty { merged.topProcesses = topProcesses }
+
+        snapshot = merged
+        lastUpdatedAt = Date()
+        appendHistorySample(from: merged)
     }
 
     func setAutoRefresh(_ enabled: Bool) {

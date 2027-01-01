@@ -99,10 +99,13 @@ struct CleanView: View {
             }
 
             VStack(spacing: 0) {
-                if let banner = storage.feedbackBanner {
+                if let banner = storage.feedbackBanner,
+                   !(hasReceipt && storage.isFeedbackBannerMirroredByReceipt)
+                {
                     StorageFeedbackBannerView(banner: banner) {
                         withAnimation(WorkbenchMotion.panelSpring(reduceMotion: effectiveReduceMotion)) {
                             storage.feedbackBanner = nil
+                            storage.isFeedbackBannerMirroredByReceipt = false
                         }
                     }
                     .padding(.horizontal, 20)
@@ -130,14 +133,12 @@ struct CleanView: View {
                         unprocessedPaths: storage.lastTrashUnprocessedPaths,
                         onDismiss: {
                             withAnimation(WorkbenchMotion.panelSpring(reduceMotion: effectiveReduceMotion)) {
-                                storage.lastTrashReport = nil
-                                storage.lastTrashPlanID = nil
-                                storage.lastTrashPlanSource = nil
+                                storage.dismissLastTrashReceipt()
                             }
                         }
                     )
                     .padding(.horizontal, 20)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                     .transition(bannerTransition)
                 }
             }

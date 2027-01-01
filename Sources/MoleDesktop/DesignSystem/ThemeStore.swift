@@ -261,6 +261,14 @@ private struct MeridianIsOffscreenCaptureKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+private struct HUDPanelMaterialStyleKey: EnvironmentKey {
+    static let defaultValue: HUDMaterialStyle? = nil
+}
+
+private struct HUDUsesLiquidGlassSurfaceKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 public extension EnvironmentValues {
     var meridianTheme: MeridianPaletteTokens {
         get { self[MeridianThemeKey.self] }
@@ -290,6 +298,115 @@ public extension EnvironmentValues {
     var meridianIsOffscreenCapture: Bool {
         get { self[MeridianIsOffscreenCaptureKey.self] }
         set { self[MeridianIsOffscreenCaptureKey.self] = newValue }
+    }
+
+    /// Non-nil when rendering inside the Floating Control Center HUD hierarchy.
+    var hudPanelMaterialStyle: HUDMaterialStyle? {
+        get { self[HUDPanelMaterialStyleKey.self] }
+        set { self[HUDPanelMaterialStyleKey.self] = newValue }
+    }
+
+    /// True when rendering inside the Floating Control Center in Liquid Glass mode
+    /// (with system Reduce Transparency disabled). Signals cards, tiles, and tracks to
+    /// adopt luminous translucent resting layers instead of opaque solid slabs.
+    var hudUsesLiquidGlassSurface: Bool {
+        get { self[HUDUsesLiquidGlassSurfaceKey.self] }
+        set { self[HUDUsesLiquidGlassSurfaceKey.self] = newValue }
+    }
+}
+
+/// Calibrated resting-layer surface palette for HUD components when hosted on a native Liquid Glass panel.
+/// Follows Apple's macOS 26/27 Liquid Glass & Status Trio restraint: never stack opaque slabs inside glass;
+/// prefer single-layer whisper-thin translucency, generous whitespace, and hairline dividers while preserving
+/// crisp readability on bright/dark wallpapers and in `contrast == .increased`.
+public struct HUDGlassSurfacePalette {
+    public let theme: MeridianPaletteTokens
+    public let isLiquidGlass: Bool
+
+    public init(theme: MeridianPaletteTokens, isLiquidGlass: Bool) {
+        self.theme = theme
+        self.isLiquidGlass = isLiquidGlass
+    }
+
+    /// Primary module card surface resting on the Liquid Glass panel.
+    /// Ultra-light single-layer wash (0.04 dark / 0.14 light) so desktop wallpaper light breathes through cleanly.
+    public var cardFill: Color {
+        guard isLiquidGlass else { return theme.card }
+        return theme.isDark ? Color.white.opacity(0.04) : Color.white.opacity(0.14)
+    }
+
+    /// Whisper-thin top-bright optical rim for module cards on Liquid Glass.
+    public var cardBorderGradient: LinearGradient {
+        if theme.isDark {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.095),
+                    Color.white.opacity(0.038),
+                    Color.white.opacity(0.015)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.42),
+                    Color.white.opacity(0.14),
+                    Color.black.opacity(0.035)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    /// Lightweight nested tile or interactive row fill inside a module card.
+    /// Kept intentionally sheer to prevent multi-layer milky/muddy buildup.
+    public var wellFill: Color {
+        guard isLiquidGlass else { return theme.block }
+        return theme.isDark ? Color.white.opacity(0.032) : Color.white.opacity(0.095)
+    }
+
+    /// Delicate optical hairline around nested controls on Liquid Glass.
+    public var wellStroke: Color {
+        guard isLiquidGlass else { return theme.cardOpticalStroke }
+        return theme.isDark ? Color.white.opacity(0.055) : Color.black.opacity(0.045)
+    }
+
+    /// Crisp internal hairline separator preferred over nested boxes.
+    public var hairlineSeparator: Color {
+        guard isLiquidGlass else { return theme.hairline }
+        return theme.isDark ? Color.white.opacity(0.075) : Color.black.opacity(0.06)
+    }
+
+    /// Neutral monochrome icon resting plate (replaces saturated colored glyph badges inside HUD).
+    public var neutralIconPlate: Color {
+        guard isLiquidGlass else { return theme.inset.opacity(0.85) }
+        return theme.isDark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)
+    }
+
+    /// Recessed track for segmented controls, pill switchers, and capsule sliders.
+    public var recessedTrackFill: Color {
+        guard isLiquidGlass else { return theme.block }
+        return theme.isDark ? Color.black.opacity(0.15) : Color.black.opacity(0.048)
+    }
+
+    /// Unfilled track for gauges, micro rings, and capacity bars.
+    public var meterTrackFill: Color {
+        guard isLiquidGlass else { return theme.inset }
+        return theme.isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.075)
+    }
+
+    /// Elevated thumb/chip surface (e.g., active segment thumb, compact chip).
+    public var elevatedChipFill: Color {
+        guard isLiquidGlass else { return theme.card.opacity(0.82) }
+        return theme.isDark ? Color.white.opacity(0.085) : Color.white.opacity(0.28)
+    }
+
+    /// Secondary label color calibrated for calm hierarchy and crisp readability over refracted wallpapers.
+    public var bareGlassSecondaryInk: Color {
+        guard isLiquidGlass else { return theme.inkTertiary }
+        return theme.isDark ? theme.inkPrimary.opacity(0.68) : theme.inkPrimary.opacity(0.66)
     }
 }
 

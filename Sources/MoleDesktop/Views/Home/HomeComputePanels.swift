@@ -125,17 +125,17 @@ struct HomeCPUCard: View {
                                 .transition(.opacity)
                         }
                         Spacer(minLength: 4)
-                        if let gpu = snapshot.gpu?.first {
+                        if let gpuUsage = snapshot.primaryValidGPUUsage {
                             Text(
                                 l10n.tr(
-                                    String(format: "图形 %.1f%%", gpu.usage),
-                                    String(format: "GPU %.1f%%", gpu.usage)
+                                    String(format: "图形 %.1f%%", gpuUsage),
+                                    String(format: "GPU %.1f%%", gpuUsage)
                                 )
                             )
                             .fontWeight(.semibold)
                             .foregroundStyle(theme.primaryInk)
-                            .contentTransition(.numericText(value: gpu.usage))
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: gpu.usage)
+                            .contentTransition(.numericText(value: gpuUsage))
+                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: gpuUsage)
                             .frame(minWidth: 66, alignment: .trailing)
                         }
                     }

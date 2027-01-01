@@ -5,8 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_NAME="MoleDesktop"
 BUNDLE_ID="fit.mole.MoleDesktop"
-VERSION="${APP_VERSION:-1.1.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-3}"
+VERSION="${APP_VERSION:-1.2.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-5}"
 DIST_DIR="${DIST_DIR:-$PROJECT_DIR/dist}"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 ICON_ARTWORK="${ICON_ARTWORK:-$PROJECT_DIR/assets/icons/icon-obsidian-raw.png}"
@@ -157,6 +157,60 @@ else
     echo "Warning: Mole CLI libexec not found on this machine; building without bundled engine." >&2
 fi
 
+# Precompile strictly-whitelisted mole-smc-helper from single source of truth
+# so end users can tune fans or install the local helper without Xcode CLT.
+BUNDLED_SMC_HELPER_STATUS="not bundled"
+SMC_SOURCE_SWIFT="$PROJECT_DIR/Sources/MoleDesktopCore/Services/ThermalAndFanService.swift"
+if [[ -f "$SMC_SOURCE_SWIFT" ]] && command -v clang >/dev/null 2>&1; then
+    echo "==> Precompiling strictly-whitelisted mole-smc-helper..."
+    SMC_TMP_DIR="$(mktemp -d /tmp/mole-smc-helper-build.XXXXXX)"
+    SMC_C_FILE="$SMC_TMP_DIR/mole_smc_helper.c"
+    SMC_HELPER_DEST="$APP_BUNDLE/Contents/Resources/mole-smc-helper"
+
+    python3 - "$SMC_SOURCE_SWIFT" "$SMC_C_FILE" <<'PYEOF'
+import sys, re, textwrap
+swift_path, out_path = sys.argv[1], sys.argv[2]
+text = open(swift_path, "r", encoding="utf-8").read()
+m = re.search(r'static let whitelistedHelperCSource:\s*String\s*=\s*#"""\n(.*?)\n\s*"""#', text, re.S)
+if not m:
+    sys.stderr.write("Error: failed to extract whitelistedHelperCSource from ThermalAndFanService.swift\n")
+    sys.exit(1)
+c_src = textwrap.dedent(m.group(1)).strip() + "\n"
+open(out_path, "w", encoding="utf-8").write(c_src)
+PYEOF
+
+    ARM64_BIN="$SMC_TMP_DIR/mole-smc-helper-arm64"
+    X64_BIN="$SMC_TMP_DIR/mole-smc-helper-x86_64"
+
+    clang -O2 -Wall -Wextra -arch arm64 -mmacosx-version-min=14.0 \
+        -framework IOKit -framework CoreFoundation \
+        "$SMC_C_FILE" -o "$ARM64_BIN"
+
+    if clang -O2 -Wall -Wextra -arch x86_64 -mmacosx-version-min=14.0 \
+        -framework IOKit -framework CoreFoundation \
+        "$SMC_C_FILE" -o "$X64_BIN" 2>/dev/null; then
+        lipo -create -output "$SMC_HELPER_DEST" "$ARM64_BIN" "$X64_BIN"
+        SMC_ARCH_DESC="universal (arm64+x86_64)"
+    else
+        cp "$ARM64_BIN" "$SMC_HELPER_DEST"
+        SMC_ARCH_DESC="arm64"
+    fi
+
+    chmod 0755 "$SMC_HELPER_DEST"
+    SMC_VER="$("$SMC_HELPER_DEST" --version | tr -d '[:space:]')"
+    rm -rf "$SMC_TMP_DIR"
+
+    if [[ "$SMC_VER" != "1.2.0" ]]; then
+        echo "Error: precompiled mole-smc-helper reported version '$SMC_VER' (expected '1.2.0')." >&2
+        exit 1
+    fi
+    BUNDLED_SMC_HELPER_STATUS="bundled v$SMC_VER ($SMC_ARCH_DESC)"
+    echo "    Verified $SMC_HELPER_DEST --version => $SMC_VER ($SMC_ARCH_DESC)"
+else
+    echo "Error: clang or ThermalAndFanService.swift not available to build mole-smc-helper." >&2
+    exit 1
+fi
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -192,6 +246,12 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>NSApplication</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>MoleDesktop uses Finder to safely move protected applications and associated data to the Trash when macOS App Management permissions require Finder mediation.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>MoleDesktop uses macOS System Audio Capture strictly on demand when you enable per-app volume/routing or multi-output anti-echo delay alignment in the Floating Control Center. Audio is processed locally in real time and is never recorded or uploaded.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>MoleDesktop reads paired Bluetooth peripheral battery levels and lets you connect or disconnect devices from the Floating Control Center.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>MoleDesktop uses Location Services only to display your current Wi-Fi network name and connection details in the Floating Control Center.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Licensed under GNU GPL-3.0-or-later. Powered by open-source Mole CLI (https://mole.fit).</string>
 </dict>
@@ -202,6 +262,9 @@ echo "==> Stripping extended attributes before signing..."
 xattr -cr "$APP_BUNDLE"
 
 echo "==> Ad-hoc signing embedded binaries and $APP_BUNDLE..."
+if [[ -f "$APP_BUNDLE/Contents/Resources/mole-smc-helper" ]]; then
+    codesign --force --sign - "$APP_BUNDLE/Contents/Resources/mole-smc-helper"
+fi
 if [[ -d "$APP_BUNDLE/Contents/Resources/mole/bin" ]]; then
     for helper_bin in \
         "$APP_BUNDLE/Contents/Resources/mole/bin/analyze-go" \
@@ -219,5 +282,5 @@ echo "==> Verifying strict code signature..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 APP_SIZE="$(du -sh "$APP_BUNDLE" | awk '{print $1}')"
-echo "==> Done: $APP_BUNDLE ($APP_SIZE, version $VERSION, engine: $BUNDLED_ENGINE_STATUS)"
+echo "==> Done: $APP_BUNDLE ($APP_SIZE, version $VERSION build $BUILD_NUMBER, engine: $BUNDLED_ENGINE_STATUS, smc-helper: $BUNDLED_SMC_HELPER_STATUS)"
 ls -la "$APP_BUNDLE/Contents"

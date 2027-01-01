@@ -40,7 +40,18 @@ public enum ByteFormatting {
     }
 
     public static func formatCompactGB(_ bytes: Int64) -> String {
-        let gb = Double(max(0, bytes)) / 1_000_000_000.0
+        let clamped = max(0, bytes)
+        if clamped == 0 {
+            return "0 B"
+        }
+        // Avoid misleading "0.00 GB" badges for small positive volumes (< 10 MB)
+        if clamped < 10_000_000 {
+            return format(clamped)
+        }
+        if clamped < 1_000_000_000 {
+            return format(clamped)
+        }
+        let gb = Double(clamped) / 1_000_000_000.0
         if gb >= 100 {
             return String(format: "%.0f GB", gb)
         } else if gb >= 10 {

@@ -451,7 +451,7 @@ struct StorageCachesWorkspace: View {
         let segs: [CapacitySegment] = categories.enumerated().map { idx, cat in
             CapacitySegment(
                 id: cat.id,
-                label: cat.name,
+                label: L10n.cleanCategoryName(cat.name, l10n.resolved),
                 bytes: cat.displayEstimatedBytes,
                 tint: swatches[idx % swatches.count].fill
             )

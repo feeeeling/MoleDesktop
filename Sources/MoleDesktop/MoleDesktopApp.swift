@@ -16,6 +16,9 @@ struct MoleDesktopApp: App {
                     minWidth: MeridianMetrics.minWindowSize.width,
                     minHeight: MeridianMetrics.minWindowSize.height
                 )
+                .onAppear {
+                    appDelegate.installMenuBarHUDIfNeeded(state: appState)
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(
@@ -120,43 +123,25 @@ struct MoleDesktopApp: App {
                 .disabled(appState.navigation.areWorkspaceShortcutsBlocked || !appState.navigation.isMainWindowKey)
             }
         }
-
-        MenuBarExtra {
-            MenuBarHUDView(state: appState)
-        } label: {
-            MenuBarStatusLabel(
-                telemetry: appState.telemetry,
-                keepAwake: appState.keepAwake
-            )
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
-
-/// Isolated menu bar label so 5s telemetry ticks only invalidate the menu bar item itself.
-private struct MenuBarStatusLabel: View {
-    let telemetry: TelemetryStore
-    let keepAwake: KeepAwakeStore
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: keepAwake.isActive ? "sun.max" : "sparkle")
-                .font(.system(size: 11, weight: .regular))
-            if !telemetry.menuBarLabelText.isEmpty {
-                Text(telemetry.menuBarLabelText)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .monospacedDigit()
-            }
-        }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var hudController: HUDPopoverPanelController?
+
+    func installMenuBarHUDIfNeeded(state: AppState) {
+        guard hudController == nil else { return }
+        hudController = HUDPopoverPanelController(state: state)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        AppState.active?.theme.applySystemAppearance()
-        AppState.active?.theme.applyRuntimeAppIcon()
+        if let active = AppState.active {
+            active.theme.applySystemAppearance()
+            active.theme.applyRuntimeAppIcon()
+            installMenuBarHUDIfNeeded(state: active)
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -165,7 +150,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        hudController?.teardown()
+        hudController = nil
         AppState.active?.stopCleanScreenIfNeeded()
-        AppState.active?.disableKeepScreenOn()
+        AppState.active?.keepAwake.disableAll()
+        AppState.active?.audioRouting.teardownOnTerminate()
+        AppState.active?.thermalFan.restoreSystemAutoOnTerminate()
     }
 }

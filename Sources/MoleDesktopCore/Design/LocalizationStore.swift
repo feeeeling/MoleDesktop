@@ -439,4 +439,154 @@ public enum L10n {
     public static func cleanScreenExitButton(_ lang: ResolvedLanguage) -> String {
         lang == .zhHans ? "退出清洁屏幕" : "Exit Clean Screen"
     }
+
+    // MARK: (9) Mole CLI Clean Category Names & Trash Receipt Summarization
+
+    /// Authoritative bilingual mapping for Mole CLI cleanup category titles (case/whitespace-tolerant).
+    public static func cleanCategoryName(_ raw: String, _ lang: ResolvedLanguage) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return raw }
+        guard lang == .zhHans else { return trimmed }
+
+        switch trimmed.lowercased() {
+        case "cloud & office", "cloud and office":
+            return "云盘与办公"
+        case "developer tools", "dev tools", "development":
+            return "开发工具缓存"
+        case "apps & utilities", "apps and utilities", "applications & utilities":
+            return "应用与实用工具"
+        case "virtualization", "virtualization & containers":
+            return "虚拟化与容器"
+        case "application support":
+            return "应用支持数据"
+        case "app leftovers", "application leftovers", "leftovers":
+            return "应用卸载残留"
+        case "system caches", "system cache":
+            return "系统缓存"
+        case "user caches", "user cache":
+            return "用户缓存"
+        case "user essentials":
+            return "用户基础缓存"
+        case "user application caches":
+            return "用户应用缓存"
+        case "browser caches", "browsers":
+            return "浏览器缓存"
+        case "browser & webkit caches":
+            return "浏览器与 WebKit 缓存"
+        case "logs", "user logs", "system logs":
+            return "系统与运行日志"
+        case "system logs & crash reports":
+            return "系统日志与崩溃报告"
+        case "crash reports", "diagnostic reports", "diagnostics":
+            return "崩溃与诊断报告"
+        case "trash":
+            return "废纸篓"
+        case "trash & old installers (.dmg/.pkg)":
+            return "旧安装包与磁盘映像 (.dmg/.pkg)"
+        case "downloads":
+            return "下载目录"
+        case "mail", "mail attachments":
+            return "邮件附件与缓存"
+        case "package caches", "package managers":
+            return "包管理器缓存"
+        case "homebrew & dev tool caches":
+            return "Homebrew 与开发工具缓存"
+        case "xcode deriveddata & simulators", "xcode":
+            return "Xcode 构建缓存与模拟器"
+        case "containers", "containers & sandboxes":
+            return "应用沙盒容器"
+        case "caches":
+            return "缓存"
+        case "general":
+            return "常规缓存"
+        case "media & creative", "creative apps":
+            return "影音与创意应用"
+        case "communication", "chat & social", "messaging":
+            return "通讯与社交应用"
+        case "ai & ml", "ai tools":
+            return "AI 与模型缓存"
+        case "gaming", "games":
+            return "游戏缓存"
+        case "system", "system components":
+            return "系统组件缓存"
+        case "time machine", "time machine snapshots":
+            return "时间机器本地快照"
+        case "orphaned data", "orphan data":
+            return "孤立残留数据"
+        case "old installers", "installers":
+            return "旧安装包"
+        default:
+            return trimmed
+        }
+    }
+
+    /// Formats localized summary & audit lines for a `TrashBatchExecutionReport`.
+    public static func trashReceiptSummary(
+        trashedCount: Int,
+        freedBytes: Int64,
+        failureReasons: [String],
+        trashedPaths: [String],
+        noun: String,
+        wasCancelled: Bool = false,
+        plannedCount: Int? = nil,
+        unprocessedPaths: [String] = [],
+        language: ResolvedLanguage = .en
+    ) -> (message: String, details: [String], isSuccess: Bool) {
+        let formattedSize = ByteFormatting.format(freedBytes)
+
+        var auditLines: [String] = []
+        for path in trashedPaths {
+            auditLines.append(language == .zhHans ? "已移除 · \(path)" : "Trashed · \(path)")
+        }
+        for reason in failureReasons {
+            auditLines.append(language == .zhHans ? "已拦截/失败 · \(reason)" : "Blocked/Failed · \(reason)")
+        }
+        for pending in unprocessedPaths {
+            auditLines.append(language == .zhHans ? "未处理（已取消）· \(pending)" : "Not Processed (Cancelled) · \(pending)")
+        }
+
+        let zhNoun: String = {
+            switch noun.lowercased() {
+            case "installer": return "个安装包"
+            case "build artifact": return "个构建产物"
+            default: return "项"
+            }
+        }()
+        let enPlural = trashedCount == 1 ? noun : "\(noun)s"
+
+        if wasCancelled {
+            let total = plannedCount ?? (trashedPaths.count + failureReasons.count + unprocessedPaths.count)
+            let remaining = unprocessedPaths.isEmpty ? max(0, total - trashedPaths.count) : unprocessedPaths.count
+            let msg: String
+            if language == .zhHans {
+                msg = trashedCount > 0
+                    ? "已取消清理：已将 \(trashedCount) \(zhNoun)移至废纸篓（释放 \(formattedSize)），其余 \(remaining) 项未处理。"
+                    : "已取消清理操作（\(remaining) 项未处理）。"
+            } else {
+                msg = trashedCount > 0
+                    ? "Cancelled after moving \(trashedCount) \(enPlural) to Trash (\(formattedSize)); \(remaining) not processed."
+                    : "Operation cancelled before moving items to Trash (\(remaining) not processed)."
+            }
+            return (msg, auditLines, false)
+        }
+
+        if failureReasons.isEmpty && trashedCount > 0 {
+            let msg = language == .zhHans
+                ? "已将 \(trashedCount) \(zhNoun)移至废纸篓（释放 \(formattedSize)）。"
+                : "Moved \(trashedCount) \(enPlural) to Trash (\(formattedSize))."
+            return (msg, auditLines, true)
+        }
+
+        if trashedCount == 0 {
+            let fallback = language == .zhHans
+                ? "没有\(zhNoun)被移至废纸篓。"
+                : "No \(noun)s moved to Trash."
+            return (failureReasons.first ?? fallback, auditLines.isEmpty ? failureReasons : auditLines, false)
+        }
+
+        let msg = language == .zhHans
+            ? "已将 \(trashedCount) \(zhNoun)移至废纸篓（释放 \(formattedSize)），\(failureReasons.count) 项被拦截或失败。"
+            : "Moved \(trashedCount) \(enPlural) to Trash (\(formattedSize)); \(failureReasons.count) blocked or failed."
+        return (msg, auditLines, false)
+    }
 }

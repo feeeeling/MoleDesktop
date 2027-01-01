@@ -5,8 +5,42 @@ import QuartzCore
 import SwiftUI
 import MoleDesktopCore
 
-/// Multi-display black overlay for wiping screen/keyboard safely (`R3-13`).
-/// Triple escape hatch preserved: Hold Esc 1.5s, `⌘Q`, `⌃⌥Esc`, plus clickable Exit in degraded mode.
+/// Supported hardware cleaning lock modes.
+enum CleanInputMode: Equatable, Sendable {
+    /// Full-screen black overlay across all displays; locks keyboard & pointer, hold Esc 1.5s to exit.
+    case cleanScreen
+    /// Transparent non-blocking visual floating badge locking keyboard (and optionally pointer/trackpad);
+    /// requires Accessibility permission for global event tap, hold Esc 3.0s or ⌃⌥Esc to exit.
+    case cleanKeyboard(blockPointer: Bool)
+
+    var escHoldDuration: TimeInterval {
+        switch self {
+        case .cleanScreen: return 1.5
+        case .cleanKeyboard: return 3.0
+        }
+    }
+
+    var isKeyboardOnly: Bool {
+        if case .cleanKeyboard = self { return true }
+        return false
+    }
+
+    var blocksPointerEvents: Bool {
+        switch self {
+        case .cleanScreen: return true
+        case .cleanKeyboard(let blockPointer): return blockPointer
+        }
+    }
+}
+
+enum CleanInputActivationResult: Equatable, Sendable {
+    case activated(isDegradedWindowMode: Bool)
+    case requiresAccessibilityPermission
+    case alreadyActive
+}
+
+/// Multi-display black overlay & transparent Keyboard Clean lock (`R3-13` + v1.2.0).
+/// Escape hatches preserved: Hold Esc (1.5s screen / 3.0s keyboard), `⌘Q`, `⌃⌥Esc`, plus clickable Exit.
 @MainActor
 final class CleanScreenController {
     static let holdDuration: TimeInterval = 1.5
@@ -25,11 +59,13 @@ final class CleanScreenController {
     private var isEscDown = false
     private var didHideCursor = false
     private var isDegradedMode = false
+    private var activeMode: CleanInputMode = .cleanScreen
     private var activeLanguage: ResolvedLanguage = .en
     private let hudModel = CleanScreenHUDModel()
     private var onExitCallback: (() -> Void)?
 
     var isActive: Bool { !windowsByScreenID.isEmpty }
+    var currentMode: CleanInputMode? { isActive ? activeMode : nil }
 
     deinit {
         if let tap = eventTap {
@@ -37,33 +73,66 @@ final class CleanScreenController {
         }
     }
 
+    /// Backward-compatible entry point for Clean Screen mode.
     func activate(language: ResolvedLanguage = .en, onExit: @escaping () -> Void) {
-        guard !isActive else { return }
+        _ = activate(mode: .cleanScreen, language: language, onExit: onExit)
+    }
+
+    /// Activates either `.cleanScreen` (black multi-display wipe) or `.cleanKeyboard(blockPointer:)`
+    /// (global keyboard lock with optional mouse/trackpad blocking).
+    @discardableResult
+    func activate(
+        mode: CleanInputMode,
+        language: ResolvedLanguage = .en,
+        onExit: @escaping () -> Void
+    ) -> CleanInputActivationResult {
+        guard !isActive else { return .alreadyActive }
+        let hasAccessibility = AXIsProcessTrusted()
+
+        // Clean Keyboard requires global Accessibility event tap to safely intercept keystrokes across apps.
+        if mode.isKeyboardOnly && !hasAccessibility {
+            return .requiresAccessibilityPermission
+        }
+
         finishPendingFadeOutImmediately()
+        activeMode = mode
         activeLanguage = language
         onExitCallback = onExit
         hudModel.language = language
+        hudModel.mode = mode
         hudModel.holdProgress = 0
         hudModel.isHoldingEsc = false
 
-        let hasAccessibility = AXIsProcessTrusted()
         isDegradedMode = !hasAccessibility
         hudModel.isDegradedMode = isDegradedMode
-        hudModel.statusDetail = hasAccessibility
-            ? (language == .zhHans
-               ? "已开启全会话输入保护，擦拭时不会误触任何快捷键或窗口。"
-               : "Full session input guard active while overlay is focused.")
-            : (language == .zhHans
-               ? "当前为窗口级护栏模式：未授予辅助功能权限，系统快捷键与指针仍可用。"
-               : "Window-layer guard only: Accessibility permission is not granted, so system shortcuts and pointer remain active.")
+        if mode.isKeyboardOnly {
+            hudModel.statusDetail = mode.blocksPointerEvents
+                ? (language == .zhHans
+                   ? "已锁定全局键盘、鼠标与触控板，可安全擦拭键盘与掌托。"
+                   : "Global keyboard, mouse & trackpad locked for safe cleaning.")
+                : (language == .zhHans
+                   ? "已锁定全局键盘输入，鼠标与触控板仍可操作。"
+                   : "Global keyboard input locked while pointer remains usable.")
+        } else {
+            hudModel.statusDetail = hasAccessibility
+                ? (language == .zhHans
+                   ? "已开启全会话输入保护，擦拭时不会误触任何快捷键或窗口。"
+                   : "Full session input guard active while overlay is focused.")
+                : (language == .zhHans
+                   ? "当前为窗口级护栏模式：未授予辅助功能权限，系统快捷键与指针仍可用。"
+                   : "Window-layer guard only: Accessibility permission is not granted, so system shortcuts and pointer remain active.")
+        }
 
         syncWindowsToCurrentScreens(animateIn: true)
         installObservers()
 
-        NSApp.activate(ignoringOtherApps: true)
-        if !isDegradedMode {
-            hideCursorIfNeeded()
+        if !mode.isKeyboardOnly {
+            NSApp.activate(ignoringOtherApps: true)
+            if !isDegradedMode {
+                hideCursorIfNeeded()
+            }
         }
+        return .activated(isDegradedWindowMode: isDegradedMode)
     }
 
     func deactivate(immediate: Bool = false) {
@@ -161,29 +230,44 @@ final class CleanScreenController {
         var primaryWindow: CleanOverlayWindow?
         let shouldAnimate = animateIn && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        for screen in screens {
+        let targetScreens = activeMode.isKeyboardOnly
+            ? [primaryScreen].compactMap { $0 }
+            : screens
+
+        for screen in targetScreens {
             guard let id = Self.displayID(for: screen) else { continue }
             activeIDs.insert(id)
             let isPrimary = (id == primaryID)
             let window: CleanOverlayWindow
 
+            let windowFrame: NSRect
+            if activeMode.isKeyboardOnly {
+                let width: CGFloat = 390
+                let height: CGFloat = 176
+                let x = screen.visibleFrame.midX - width / 2
+                let y = screen.visibleFrame.maxY - height - 48
+                windowFrame = NSRect(x: x, y: y, width: width, height: height)
+            } else {
+                windowFrame = screen.frame
+            }
+
             if let existing = windowsByScreenID[id] {
                 window = existing
-                window.setFrame(screen.frame, display: true)
+                window.setFrame(windowFrame, display: true)
             } else {
-                window = makeOverlayWindow(for: screen, animateIn: shouldAnimate)
+                window = makeOverlayWindow(for: screen, frame: windowFrame, animateIn: shouldAnimate)
                 windowsByScreenID[id] = window
             }
 
             let hosting = NSHostingView(
                 rootView: CleanScreenOverlayView(
                     model: hudModel,
-                    showHint: isPrimary,
-                    holdDuration: Self.holdDuration,
+                    showHint: isPrimary || activeMode.isKeyboardOnly,
+                    holdDuration: activeMode.escHoldDuration,
                     onExplicitExit: { [weak self] in self?.deactivate() }
                 )
             )
-            hosting.frame = NSRect(origin: .zero, size: screen.frame.size)
+            hosting.frame = NSRect(origin: .zero, size: windowFrame.size)
             window.contentView = hosting
 
             if isPrimary {
@@ -216,23 +300,26 @@ final class CleanScreenController {
         }
     }
 
-    private func makeOverlayWindow(for screen: NSScreen, animateIn: Bool) -> CleanOverlayWindow {
+    private func makeOverlayWindow(for screen: NSScreen, frame: NSRect, animateIn: Bool) -> CleanOverlayWindow {
+        let isKeyboardOnly = activeMode.isKeyboardOnly
         let window = CleanOverlayWindow(
-            contentRect: screen.frame,
+            contentRect: frame,
             styleMask: [.borderless],
             backing: .buffered,
             defer: false,
             screen: screen
         )
-        window.backgroundColor = .black
-        window.isOpaque = true
-        window.hasShadow = false
+        window.backgroundColor = isKeyboardOnly ? .clear : .black
+        window.isOpaque = !isKeyboardOnly
+        window.hasShadow = isKeyboardOnly
         window.alphaValue = animateIn ? 0.0 : 1.0
-        window.level = isDegradedMode ? .floating : NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        window.level = isKeyboardOnly
+            ? .floating
+            : (isDegradedMode ? .floating : NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1))
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        window.ignoresMouseEvents = false
+        window.ignoresMouseEvents = isKeyboardOnly && activeMode.blocksPointerEvents
         window.onKeyEvent = { [weak self] event in self?.handleKeyEvent(event) }
-        window.setFrame(screen.frame, display: true)
+        window.setFrame(frame, display: true)
         return window
     }
 
@@ -256,17 +343,19 @@ final class CleanScreenController {
             Task { @MainActor in self?.deactivate(immediate: true) }
         }
 
-        resignActiveObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.isActive else { return }
-                let msg = self.activeLanguage == .zhHans
-                    ? "窗口焦点已切换：已恢复鼠标指针并降级为可点击退出模式。"
-                    : "Window focus changed: switched to window-layer mode with pointer restored."
-                self.enterDegradedMode(reason: msg)
+        if !activeMode.isKeyboardOnly {
+            resignActiveObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isActive else { return }
+                    let msg = self.activeLanguage == .zhHans
+                        ? "窗口焦点已切换：已恢复鼠标指针并降级为可点击退出模式。"
+                        : "Window focus changed: switched to window-layer mode with pointer restored."
+                    self.enterDegradedMode(reason: msg)
+                }
             }
         }
 
@@ -306,13 +395,15 @@ final class CleanScreenController {
     }
 
     private func installSessionEventTap() -> Bool {
-        let maskTypes: [CGEventType] = [
-            .keyDown, .keyUp, .flagsChanged,
-            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
-            .rightMouseDown, .rightMouseUp, .rightMouseDragged,
-            .otherMouseDown, .otherMouseUp, .otherMouseDragged,
-            .scrollWheel
-        ]
+        var maskTypes: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
+        if activeMode.blocksPointerEvents {
+            maskTypes.append(contentsOf: [
+                .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+                .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+                .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+                .scrollWheel
+            ])
+        }
         var cgMask: CGEventMask = 0
         for type in maskTypes {
             cgMask |= (1 << type.rawValue)
@@ -496,7 +587,7 @@ final class CleanScreenController {
 
     private func startHoldTimer() {
         holdTimer?.invalidate()
-        let duration = Self.holdDuration
+        let duration = activeMode.escHoldDuration
         holdTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let start = self.escHoldStart, self.isEscDown else { return }
@@ -548,6 +639,7 @@ private final class CleanOverlayWindow: NSWindow {
 @MainActor
 private final class CleanScreenHUDModel {
     var language: ResolvedLanguage = .en
+    var mode: CleanInputMode = .cleanScreen
     var holdProgress: Double = 0
     var isHoldingEsc: Bool = false
     var isDegradedMode: Bool = false
@@ -568,8 +660,11 @@ private struct CleanScreenOverlayView: View {
 
     var body: some View {
         let settled = hasAppeared || suppressMotion
+        let isKeyboardOnly = model.mode.isKeyboardOnly
         ZStack {
-            Color.black.ignoresSafeArea()
+            if !isKeyboardOnly {
+                Color.black.ignoresSafeArea()
+            }
             if showHint {
                 VStack(spacing: 14) {
                     progressBadge
@@ -577,7 +672,9 @@ private struct CleanScreenOverlayView: View {
                     VStack(spacing: 5) {
                         Text(model.isHoldingEsc
                              ? L10n.cleanScreenHolding(model.language)
-                             : L10n.cleanScreenTitle(model.language))
+                             : (isKeyboardOnly
+                                ? (model.language == .zhHans ? "键盘清洁锁定已开启" : "Keyboard Clean Lock Active")
+                                : L10n.cleanScreenTitle(model.language)))
                             .font(.system(size: 14.5, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(model.isHoldingEsc ? 0.94 : 0.78))
                         Text(L10n.cleanScreenHint(seconds: holdDuration, model.language))
@@ -594,9 +691,14 @@ private struct CleanScreenOverlayView: View {
                             .frame(maxWidth: 360)
                     }
 
-                    if model.isDegradedMode {
+                    if model.isDegradedMode || (isKeyboardOnly && !model.mode.blocksPointerEvents) {
                         Button(action: onExplicitExit) {
-                            Label(L10n.cleanScreenExitButton(model.language), systemImage: "xmark.circle.fill")
+                            Label(
+                                isKeyboardOnly
+                                    ? (model.language == .zhHans ? "解锁键盘" : "Unlock Keyboard")
+                                    : L10n.cleanScreenExitButton(model.language),
+                                systemImage: "xmark.circle.fill"
+                            )
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .buttonStyle(CleanScreenExitButtonStyle())
@@ -607,7 +709,11 @@ private struct CleanScreenOverlayView: View {
                 .padding(.vertical, 20)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(model.isHoldingEsc ? 0.10 : 0.06))
+                        .fill(
+                            isKeyboardOnly
+                                ? Color.black.opacity(0.84)
+                                : Color.white.opacity(model.isHoldingEsc ? 0.10 : 0.06)
+                        )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)

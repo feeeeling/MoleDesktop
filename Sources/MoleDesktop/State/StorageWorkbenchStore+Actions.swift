@@ -13,6 +13,7 @@ extension StorageWorkbenchStore {
         cleanLoadState = .loading
         if !preserveFeedback {
             feedbackBanner = nil
+            isFeedbackBannerMirroredByReceipt = false
         }
         scanWarningBanner = nil
         cleanLogs = ["$ mo clean --dry-run"]
@@ -209,8 +210,15 @@ extension StorageWorkbenchStore {
             return
         }
         guard plan.canCommit else {
-            let reason = plan.whitelistLoadError?.errorDescription ?? "No verified items are ready to move to Trash."
-            feedbackBanner = WorkbenchFeedbackBanner("Cannot move items to Trash.", detail: reason, tone: .error)
+            let isZh = currentLanguage == .zhHans
+            let reason = plan.whitelistLoadError?.errorDescription
+                ?? (isZh ? "没有已通过校验的可清理项目。" : "No verified items are ready to move to Trash.")
+            feedbackBanner = WorkbenchFeedbackBanner(
+                isZh ? "无法移至废纸篓。" : "Cannot move items to Trash.",
+                detail: reason,
+                tone: .error
+            )
+            isFeedbackBannerMirroredByReceipt = false
             return
         }
 
@@ -301,12 +309,20 @@ extension StorageWorkbenchStore {
                 noun: noun,
                 wasCancelled: wasCancelled,
                 plannedCount: plan.readyItems.count,
-                unprocessedPaths: unprocessedPaths
+                unprocessedPaths: unprocessedPaths,
+                language: self.currentLanguage
             )
 
             switch plan.source {
             case .systemCaches:
+                let trashedSet = Set(report.outcomes.filter(\.didMoveToTrash).map(\.path))
+                if !trashedSet.isEmpty, let existing = self.cleanResult {
+                    let pruned = existing.removingTrashedPaths(trashedSet)
+                    self.cleanResult = pruned
+                    self.selectedEntryPaths.subtract(trashedSet)
+                }
                 self.feedbackBanner = summaryBanner
+                self.isFeedbackBannerMirroredByReceipt = true
                 self.scanCleanDryRun(preserveFeedback: true)
             case .installers:
                 let trashedSet = Set(report.outcomes.filter(\.didMoveToTrash).map(\.path))
@@ -315,11 +331,13 @@ extension StorageWorkbenchStore {
                 }
                 if self.installers.isEmpty { self.installersLoadState = .empty }
                 self.feedbackBanner = summaryBanner
+                self.isFeedbackBannerMirroredByReceipt = true
             case .buildArtifacts:
                 let trashedSet = Set(report.outcomes.filter(\.didMoveToTrash).map(\.path))
                 self.purgeArtifacts.removeAll { trashedSet.contains(PathSafetyGuard.expandAndStandardize($0.path)) }
                 if self.purgeArtifacts.isEmpty { self.purgeLoadState = .empty }
                 self.feedbackBanner = summaryBanner
+                self.isFeedbackBannerMirroredByReceipt = true
             case .diskMap:
                 self.analyzeFeedback = summaryBanner
                 if report.trashedCount > 0, let currentPath = self.currentAnalyzeNode?.path {
@@ -360,19 +378,23 @@ extension StorageWorkbenchStore {
                 self.isExecutingDeepClean = false
                 self.isExecutingClean = false
                 if res.exitCode == 0 {
+                    let isZh = self.currentLanguage == .zhHans
                     self.feedbackBanner = WorkbenchFeedbackBanner(
-                        "Deep clean completed successfully.",
-                        detail: "Refreshing cache preview to verify remaining items.",
+                        isZh ? "深度清理已完成。" : "Deep clean completed successfully.",
+                        detail: isZh ? "正在刷新缓存预检以确认剩余项目。" : "Refreshing cache preview to verify remaining items.",
                         tone: .success
                     )
+                    self.isFeedbackBannerMirroredByReceipt = false
                     self.scanCleanDryRun(preserveFeedback: true)
                     self.onEnvironmentShouldRefresh?()
                 } else {
+                    let isZh = self.currentLanguage == .zhHans
                     self.feedbackBanner = WorkbenchFeedbackBanner(
-                        "Deep clean failed (exit code \(res.exitCode)).",
+                        isZh ? "深度清理失败（退出码 \(res.exitCode)）。" : "Deep clean failed (exit code \(res.exitCode)).",
                         detail: res.combinedOutput,
                         tone: .error
                     )
+                    self.isFeedbackBannerMirroredByReceipt = false
                 }
             } catch is CancellationError {
                 self.isExecutingDeepClean = false
@@ -408,20 +430,24 @@ extension StorageWorkbenchStore {
     }
 
     func addPathToCleanWhitelist(_ path: String) {
+        let isZh = currentLanguage == .zhHans
         do {
             try whitelistService.addCleanProtectionPath(path)
             reloadCleanProtectionRules()
             onWhitelistMutated?()
+            let name = URL(fileURLWithPath: path).lastPathComponent
             feedbackBanner = WorkbenchFeedbackBanner(
-                "Protected in clean whitelist: \(URL(fileURLWithPath: path).lastPathComponent)",
+                isZh ? "已加入清理保护白名单：\(name)" : "Protected in clean whitelist: \(name)",
                 tone: .success
             )
+            isFeedbackBannerMirroredByReceipt = false
         } catch {
             feedbackBanner = WorkbenchFeedbackBanner(
-                "Could not update clean protection whitelist.",
+                isZh ? "无法更新清理保护白名单。" : "Could not update clean protection whitelist.",
                 detail: error.localizedDescription,
                 tone: .error
             )
+            isFeedbackBannerMirroredByReceipt = false
         }
     }
 

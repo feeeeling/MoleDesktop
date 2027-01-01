@@ -50,7 +50,7 @@ public enum NavigationItem: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public enum MenuBarMetricStyle: String, CaseIterable, Identifiable, Sendable {
+public enum MenuBarMetricStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case diskFree = "diskFree"
     case cpuAndMemory = "cpuAndMemory"
     case compactAll = "compactAll"

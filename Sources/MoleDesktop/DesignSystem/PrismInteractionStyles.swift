@@ -275,6 +275,7 @@ public struct PrismSecondaryButtonStyle: ButtonStyle {
         let surface: PrismButtonSurface
 
         @Environment(\.meridianTheme) private var theme
+        @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.colorSchemeContrast) private var contrast
@@ -284,7 +285,18 @@ public struct PrismSecondaryButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             let pressed = configuration.isPressed && isEnabled
             let activeHover = isHovered && isEnabled
-            let idleStroke = contrast == .increased ? theme.controlBorder : theme.cardOpticalStroke
+            let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
+            let baseFill: Color = {
+                guard hudUsesLiquidGlass else { return surface.fill(in: theme) }
+                switch surface {
+                case .card: return glass.cardFill
+                case .block: return glass.wellFill
+                case .inset: return glass.recessedTrackFill
+                }
+            }()
+            let idleStroke = contrast == .increased
+                ? theme.controlBorder
+                : (hudUsesLiquidGlass ? glass.wellStroke : theme.cardOpticalStroke)
             let hoverStroke = contrast == .increased ? theme.controlBorder : theme.controlBorder.opacity(0.68)
 
             configuration.label
@@ -294,7 +306,7 @@ public struct PrismSecondaryButtonStyle: ButtonStyle {
                 .padding(.vertical, height == nil ? 6 : 0)
                 .background {
                     ZStack {
-                        shape.fill(surface.fill(in: theme))
+                        shape.fill(baseFill)
                         if activeHover || pressed {
                             shape.fill(
                                 pressed
@@ -439,6 +451,7 @@ public struct PrismIconButtonStyle: ButtonStyle {
         let isActive: Bool
 
         @Environment(\.meridianTheme) private var theme
+        @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.colorSchemeContrast) private var contrast
@@ -448,17 +461,22 @@ public struct PrismIconButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             let pressed = configuration.isPressed && isEnabled
             let activeHover = isHovered && isEnabled
+            let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
+            let idleBg = hudUsesLiquidGlass ? glass.cardFill : theme.card
+            let idleStroke = hudUsesLiquidGlass
+                ? (theme.isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.065))
+                : theme.cardOpticalStroke
 
             configuration.label
                 .foregroundStyle(
                     !isEnabled
                         ? theme.inkTertiary
-                        : (isActive ? theme.primaryInk : (activeHover ? theme.inkPrimary : theme.inkSecondary))
+                        : (isActive ? theme.primaryInk : (activeHover ? theme.inkPrimary : (hudUsesLiquidGlass ? theme.inkPrimary.opacity(0.78) : theme.inkSecondary)))
                 )
                 .frame(width: size, height: size)
                 .background {
                     ZStack {
-                        shape.fill(isActive ? theme.primarySoft : theme.card)
+                        shape.fill(isActive ? theme.primarySoft : idleBg)
                         if activeHover || pressed {
                             shape.fill(
                                 pressed
@@ -474,7 +492,7 @@ public struct PrismIconButtonStyle: ButtonStyle {
                             ? theme.primaryFill.opacity(activeHover ? 0.65 : 0.45)
                             : (activeHover
                                 ? theme.controlBorder.opacity(0.68)
-                                : (contrast == .increased ? theme.controlBorder : theme.cardOpticalStroke)),
+                                : (contrast == .increased ? theme.controlBorder : idleStroke)),
                         lineWidth: isActive ? 1.0 : (contrast == .increased ? 1.0 : 0.75)
                     )
                 )
