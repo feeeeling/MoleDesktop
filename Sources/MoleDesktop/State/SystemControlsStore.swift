@@ -19,6 +19,7 @@ final class SystemControlsStore {
     var nightShift: NightShiftState = .unsupported
     var isLowPowerMode: Bool = false
     var isAccessibilityTrusted: Bool = false
+    var hasFullDiskAccess: Bool = false
 
     var isRefreshing: Bool = false
     var isRefreshingBluetooth: Bool = false
@@ -65,7 +66,7 @@ final class SystemControlsStore {
                     self.isRequestingBluetoothAuthorization = false
                     self.bluetoothAuthTimeoutTask?.cancel()
                     self.bluetoothAuthTimeoutTask = nil
-                    await self.refreshBluetoothNow()
+                    await self.refreshPermissionsAndSystemTogglesOnForeground()
                 }
             }
         }
@@ -102,7 +103,8 @@ final class SystemControlsStore {
             let ns = quickSvc.readNightShiftState()
             let lpm = quickSvc.isLowPowerModeEnabled()
             let ax = quickSvc.isAccessibilityTrusted()
-            return (a, w, b, p, t, dark, autoDark, ns, lpm, ax)
+            let fda = quickSvc.hasFullDiskAccess()
+            return (a, w, b, p, t, dark, autoDark, ns, lpm, ax, fda)
         }.value
 
         audio = results.0
@@ -115,6 +117,36 @@ final class SystemControlsStore {
         nightShift = results.7
         isLowPowerMode = results.8
         isAccessibilityTrusted = results.9
+        hasFullDiskAccess = results.10
+    }
+
+    /// Lightweight refresh executed automatically when returning from System Settings so
+    /// Bluetooth, Wi-Fi Location Privacy, Accessibility, Full Disk Access, and Night Shift stay in sync.
+    func refreshPermissionsAndSystemTogglesOnForeground() async {
+        await refreshBluetoothNow()
+        let netBtSvc = networkBluetoothService
+        let quickSvc = quickActionsService
+        let refreshed = await Task.detached(priority: .utility) {
+            let w = netBtSvc.readWiFiSnapshot()
+            let ns = quickSvc.readNightShiftState()
+            let dark = quickSvc.isSystemDarkModeEnabled()
+            let autoDark = quickSvc.isSystemAppearanceAuto()
+            let lpm = quickSvc.isLowPowerModeEnabled()
+            let ax = quickSvc.isAccessibilityTrusted()
+            let fda = quickSvc.hasFullDiskAccess()
+            return (w, ns, dark, autoDark, lpm, ax, fda)
+        }.value
+
+        wifi = refreshed.0
+        nightShift = refreshed.1
+        isSystemDarkMode = refreshed.2
+        isSystemAppearanceAuto = refreshed.3
+        isLowPowerMode = refreshed.4
+        isAccessibilityTrusted = refreshed.5
+        hasFullDiskAccess = refreshed.6
+        if isAccessibilityTrusted {
+            AppState.active?.cleanKeyboardNeedsAccessibilityPrompt = false
+        }
     }
 
     func refreshAudioNow() {
@@ -296,13 +328,33 @@ final class SystemControlsStore {
     func toggleNightShift() async {
         let target = !nightShift.isEnabled
         let outcome = await quickActionsService.setNightShiftEnabled(target)
-        nightShift = quickActionsService.readNightShiftState()
+        if case .performed = outcome {
+            // Apply optimistic state immediately, then verify via short readback retries in case
+            // CoreBrightness commits the status transition asynchronously.
+            nightShift = NightShiftState(isSupported: true, isEnabled: target)
+            for attempt in 0..<3 {
+                let confirmed = quickActionsService.readNightShiftState()
+                if confirmed.isSupported && confirmed.isEnabled == target {
+                    nightShift = confirmed
+                    break
+                }
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                } else if confirmed.isSupported {
+                    nightShift = confirmed
+                }
+            }
+        } else {
+            nightShift = quickActionsService.readNightShiftState()
+        }
         recordOutcome(outcome)
     }
 
     func openBatterySettings() { quickActionsService.openBatterySettings() }
     func openDisplaySettings() { quickActionsService.openDisplaySettings() }
     func openAccessibilitySettings() { quickActionsService.openAccessibilitySettings() }
+    func openFullDiskAccessSettings() { quickActionsService.openFullDiskAccessSettings() }
+    func openAppManagementSettings() { quickActionsService.openAppManagementSettings() }
 
     /// Caller MUST confirm with user before invoking. Safely delegates to Finder AppleScript (never `rm -rf`).
     func emptyTrashViaFinderConfirmed() async {

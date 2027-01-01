@@ -402,13 +402,13 @@ struct HUDContainerSurfaceModifier: ViewModifier {
 
 // MARK: - Minimalist HUD Shared Primitives (Status-Trio-Aligned Quiet Restraint)
 
-/// Clean monochrome neutral icon plate replacing colorful filled glyph badges across the HUD.
+/// Clean monochrome circular icon plate (Status-Trio-aligned) replacing boxy badges across the HUD.
 struct HUDNeutralIconPlate: View {
     let systemImage: String
     var size: CGFloat = 24
     var iconSize: CGFloat = 11
     var tint: Color? = nil
-    var circular: Bool = false
+    var circular: Bool = true
 
     @Environment(\.meridianTheme) private var theme
     @Environment(\.hudUsesLiquidGlassSurface) private var hudUsesLiquidGlass
@@ -416,15 +416,24 @@ struct HUDNeutralIconPlate: View {
     var body: some View {
         let glass = HUDGlassSurfacePalette(theme: theme, isLiquidGlass: hudUsesLiquidGlass)
         let corner = max(6, floor(size * 0.28))
+        let hairlineStroke = theme.isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.055)
 
         ZStack {
             if circular {
                 Circle()
                     .fill(glass.neutralIconPlate)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(hairlineStroke, lineWidth: 0.5)
+                    )
                     .frame(width: size, height: size)
             } else {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .fill(glass.neutralIconPlate)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .strokeBorder(hairlineStroke, lineWidth: 0.5)
+                    )
                     .frame(width: size, height: size)
             }
             Image(systemName: systemImage)
@@ -857,17 +866,16 @@ private final class HoverTrackingOverlayView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
+        if trackingArea == nil {
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
         }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -996,6 +1004,7 @@ final class HUDPopoverPanelController: NSObject {
     private var hoverOpenTask: Task<Void, Never>?
     private var hoverCloseTask: Task<Void, Never>?
     private var sizeSyncTask: Task<Void, Never>?
+    private var idlePanelReleaseTask: Task<Void, Never>?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
     private var lastMeasuredContentSize: CGSize = CGSize(width: HUDLayoutMetrics.primaryColumnWidth, height: 540)
@@ -1256,11 +1265,14 @@ final class HUDPopoverPanelController: NSObject {
 
     func show() {
         guard !isVisible else { return }
+        idlePanelReleaseTask?.cancel()
+        idlePanelReleaseTask = nil
         ensurePanelCreated()
         guard let panel else { return }
 
         isVisible = true
         statusItem?.button?.highlight(true)
+        state.telemetry.setHUDVisible(true)
 
         // Register foreground telemetry consumer & refresh system controls + thermal sensors immediately
         state.hudTelemetry.registerForegroundConsumer("menubar-hud")
@@ -1329,6 +1341,8 @@ final class HUDPopoverPanelController: NSObject {
 
         // Drop telemetry back to background cadence
         state.hudTelemetry.unregisterForegroundConsumer("menubar-hud")
+        state.telemetry.setHUDVisible(false)
+        scheduleIdlePanelRelease()
 
         guard let panel else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -1708,5 +1722,22 @@ final class HUDPopoverPanelController: NSObject {
         hoverCloseTask = nil
         sizeSyncTask?.cancel()
         sizeSyncTask = nil
+        idlePanelReleaseTask?.cancel()
+        idlePanelReleaseTask = nil
+    }
+
+    /// Releases the hidden SwiftUI/CoreAnimation backing store after 45s of HUD inactivity so
+    /// offscreen Metal/IOSurface layers do not stay resident in background RSS. Rebuilds cleanly on next open.
+    private func scheduleIdlePanelRelease() {
+        idlePanelReleaseTask?.cancel()
+        idlePanelReleaseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 45_000_000_000)
+            guard !Task.isCancelled, let self, !self.isVisible else { return }
+            self.panel?.orderOut(nil)
+            self.panel?.contentView = nil
+            self.panel = nil
+            self.panelHostingView = nil
+            self.panelHoverView = nil
+        }
     }
 }

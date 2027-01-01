@@ -437,20 +437,24 @@ struct HUDNetworkBluetoothDetailView: View {
                 }
 
                 if wifi.isSSIDRedactedByLocationPrivacy {
-                    HStack(spacing: 7) {
-                        Image(systemName: "location.slash")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(theme.warningInk)
-                        Text(l10n.tr("macOS 隐私策略已隐藏 Wi-Fi 名称", "macOS Location Privacy hides Wi-Fi SSID"))
-                            .font(.system(size: 10.2, weight: .regular))
-                            .foregroundStyle(theme.inkSecondary)
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
-                        Button(l10n.tr("授予定位", "Grant")) {
-                            state.systemControls.openLocationPrivacySettings()
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "location.slash")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(theme.warningInk)
+                            Text(l10n.tr("macOS 隐私策略已隐藏 Wi-Fi 名称", "macOS Location Privacy hides Wi-Fi SSID"))
+                                .font(.system(size: 10.2, weight: .regular))
+                                .foregroundStyle(theme.inkSecondary)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Button(l10n.tr("授予定位", "Grant")) {
+                                state.systemControls.openLocationPrivacySettings()
+                            }
+                            .buttonStyle(HUDGlassPillButtonStyle(emphasis: .subtleCaution, horizontalPadding: 8, verticalPadding: 3))
+                            .font(.system(size: 10, weight: .medium))
                         }
-                        .buttonStyle(HUDGlassPillButtonStyle(emphasis: .subtleCaution, horizontalPadding: 8, verticalPadding: 3))
-                        .font(.system(size: 10, weight: .medium))
+
+                        SystemPermissionAppDragGuideView(style: .compactHUD, showHelperLine: false)
                     }
                     .padding(8)
                     .background(glass.wellFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -772,6 +776,14 @@ struct HUDNetworkBluetoothDetailView: View {
                 .disabled(isRechecking)
 
                 Spacer(minLength: 0)
+            }
+
+            if !isNotDetermined {
+                Rectangle()
+                    .fill(glass.hairlineSeparator)
+                    .frame(height: 0.5)
+
+                SystemPermissionAppDragGuideView(style: .compactHUD)
             }
         }
         .padding(9.5)

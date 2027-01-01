@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import MoleDesktopCore
 
@@ -65,22 +66,39 @@ struct StorageDiskMapListView: View {
 
                 VStack(spacing: 0) {
                     if case .partiallyReadable(let count, let sample) = parent.readState {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(theme.warningInk)
-                            Text(
-                                l10n.tr(
-                                    "有 \(count) 个受权限保护的子目录未能读取。",
-                                    "\(ByteFormatting.pluralized(count, singular: "subdirectory")) could not be read due to permissions."
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(theme.warningInk)
+                                Text(
+                                    l10n.tr(
+                                        "有 \(count) 个受权限保护的子目录未能读取。",
+                                        "\(ByteFormatting.pluralized(count, singular: "subdirectory")) could not be read due to permissions."
+                                    )
                                 )
-                            )
-                            .workbenchCaption(weight: .medium, tint: theme.inkPrimary)
-                            .lineLimit(1)
-                            Spacer()
+                                .workbenchCaption(weight: .medium, tint: theme.inkPrimary)
+                                .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "externaldrive.badge.checkmark")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                        Text(l10n.tr("完全磁盘访问", "Full Disk Access"))
+                                            .font(.system(size: 10.5, weight: .medium))
+                                    }
+                                }
+                                .buttonStyle(PrismSecondaryButtonStyle(cornerRadius: 6.5, horizontalPadding: 8, height: 22, surface: .card))
+                            }
+
+                            SystemPermissionAppDragGuideView(style: .compactHUD, showHelperLine: false)
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, 8)
                         .background(theme.warningSoft)
                         .help(sample)
                         HairlineDivider()
@@ -107,13 +125,22 @@ struct StorageDiskMapListView: View {
                     HairlineDivider()
 
                     if parent.isUnreadable {
-                        WorkbenchEmptyState(
-                            systemImage: "lock.slash",
-                            title: l10n.tr("需要目录访问权限", "Permission Required"),
-                            message: parent.readState.errorSummary ?? l10n.tr("macOS 阻止了读取该目录。", "macOS prevented reading this directory."),
-                            actionTitle: L10n.revealInFinder(l10n.resolved),
-                            action: { StoragePathActions.revealInFinder(parent.path) }
-                        )
+                        VStack(spacing: 12) {
+                            WorkbenchEmptyState(
+                                systemImage: "lock.slash",
+                                title: l10n.tr("需要目录访问权限", "Permission Required"),
+                                message: parent.readState.errorSummary ?? l10n.tr("macOS 阻止了读取该目录。", "macOS prevented reading this directory."),
+                                actionTitle: l10n.tr("打开完全磁盘访问设置", "Open Full Disk Access"),
+                                action: {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }
+                            )
+                            SystemPermissionAppDragGuideView(style: .standardBanner)
+                                .padding(.horizontal, 20)
+                                .padding(.bottom, 12)
+                        }
                     } else if visible.isEmpty {
                         WorkbenchEmptyState(
                             systemImage: "folder",

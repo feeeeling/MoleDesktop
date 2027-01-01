@@ -91,8 +91,6 @@ struct HomeCapacityOverviewBand: View {
                         Text(conclusionHeadline)
                             .font(.system(size: 13.8, weight: .bold))
                             .foregroundStyle(theme.inkPrimary)
-                            .contentTransition(.numericText())
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: reclaimableBytes)
                             .lineLimit(2)
                             .frame(height: 36, alignment: .topLeading)
 
@@ -189,11 +187,6 @@ struct HomeCapacityOverviewBand: View {
                     .font(.system(size: 10.2, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(theme.inkSecondary)
-                    .contentTransition(.numericText())
-                    .animation(
-                        WorkbenchMotion.dataMeter(reduceMotion: suppressMotion),
-                        value: "\(disk.used)-\(disk.free)-\(disk.total)"
-                    )
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -249,11 +242,6 @@ struct HomeCapacityOverviewBand: View {
                             Text(ctaLabel)
                                 .font(.system(size: 11, weight: .semibold))
                                 .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .animation(
-                                    WorkbenchMotion.dataMeter(reduceMotion: suppressMotion),
-                                    value: safeReclaimable
-                                )
                             Text("→")
                                 .font(.system(size: 11, weight: .semibold))
                                 .offset(x: isCleanCTAHovered && !suppressMotion ? 2 : 0)
@@ -301,8 +289,6 @@ struct HomeCapacityOverviewBand: View {
                 .font(.system(size: 10.0, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(isHovered ? theme.inkPrimary : theme.inkSecondary)
-                .contentTransition(.numericText())
-                .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: numericValue)
                 .lineLimit(1)
                 .minimumScaleFactor(0.9)
         }

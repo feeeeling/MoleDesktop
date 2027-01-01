@@ -48,10 +48,8 @@ struct HUDHardwareMetricsModuleCard: View {
             : (score >= 65 ? theme.warningFill : theme.dangerFill)
         let uptimeText = normalizedUptimeText(snap.uptime)
 
-        return HStack(spacing: 6) {
-            Image(systemName: "cpu")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(theme.inkSecondary)
+        return HStack(spacing: 7) {
+            HUDNeutralIconPlate(systemImage: "cpu", size: 22, iconSize: 10.5)
 
             Text(l10n.tr("硬件监控", "Hardware"))
                 .font(.system(size: 11.5, weight: .semibold))
@@ -81,8 +79,6 @@ struct HUDHardwareMetricsModuleCard: View {
                 Text("\(score)")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(score)))
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: score)
             }
             .foregroundStyle(score >= 80 ? glass.bareGlassSecondaryInk : (score >= 65 ? theme.warningInk : theme.dangerInk))
             .fixedSize()
@@ -368,8 +364,6 @@ private struct HUDMicroRingTile: View {
                         .foregroundStyle(theme.inkPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .contentTransition(.numericText())
-                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: centerText)
                         .frame(width: 34, alignment: .center)
                 }
                 .frame(width: 44, height: 44)

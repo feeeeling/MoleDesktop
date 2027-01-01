@@ -108,10 +108,8 @@ struct HUDThermalAndFanModuleCard: View {
             }
         }()
 
-        return HStack(spacing: 6) {
-            Image(systemName: "thermometer.medium")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(iconTint)
+        return HStack(spacing: 7) {
+            HUDNeutralIconPlate(systemImage: "thermometer.medium", size: 22, iconSize: 10.5, tint: iconTint)
 
             Text(l10n.tr("温度与风扇", "Thermal & Fan"))
                 .font(.system(size: 11.5, weight: .semibold))
@@ -152,8 +150,6 @@ struct HUDThermalAndFanModuleCard: View {
                         .font(.system(size: 21, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(tempTint(primaryTemp))
-                        .contentTransition(.numericText())
-                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: primaryTemp.map { Int($0.rounded()) } ?? -1)
 
                     Text(
                         thermalSnap.peakCPUTempC != nil
@@ -248,8 +244,6 @@ struct HUDThermalAndFanModuleCard: View {
                             .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(theme.inkPrimary)
-                            .contentTransition(.numericText(value: peakRPM))
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: Int(peakRPM.rounded()))
                         Text("RPM")
                             .font(.system(size: 8.8, weight: .medium))
                             .foregroundStyle(glass.bareGlassSecondaryInk)

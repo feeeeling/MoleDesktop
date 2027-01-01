@@ -151,6 +151,9 @@ struct SoftwareFeedbackStrip: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 2)
+
+                SystemPermissionAppDragGuideView(style: .standardBanner)
+                    .padding(.top, 2)
             }
 
             if showOutcomesAudit && hasExpandableItems {

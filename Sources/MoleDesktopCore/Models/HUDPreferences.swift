@@ -258,6 +258,7 @@ public enum MenuBarMetricSeverity: String, Codable, Sendable, Equatable {
 
 public enum MenuBarDisplayLayout: String, CaseIterable, Codable, Identifiable, Sendable {
     case legacySingleLine = "legacySingleLine"
+    case trioIntegrated = "trioIntegrated"
     case dualLineCompact = "dualLineCompact"
     case thermalAndFan = "thermalAndFan"
     case microRing = "microRing"
@@ -268,6 +269,7 @@ public enum MenuBarDisplayLayout: String, CaseIterable, Codable, Identifiable, S
     public func title(_ lang: ResolvedLanguage) -> String {
         switch self {
         case .legacySingleLine: return lang == .zhHans ? "经典单行指标" : "Classic Single Line"
+        case .trioIntegrated: return lang == .zhHans ? "Trio 整合微标" : "Trio Integrated"
         case .dualLineCompact: return lang == .zhHans ? "双行紧凑指标" : "Dual-Line Compact"
         case .thermalAndFan: return lang == .zhHans ? "温度与风扇转速" : "Temp & Fan RPM"
         case .microRing: return lang == .zhHans ? "微环形指标" : "Micro Ring Gauge"
@@ -826,6 +828,17 @@ public enum MenuBarDisplayFormatter {
             case .iconOnly: text = ""
             }
             return MenuBarRenderedDisplay(topLine: text, bottomLine: nil, severity: maxSeverity)
+
+        case .trioIntegrated:
+            let cpuInt = Int(cpu.rounded())
+            let ramInt = Int(ram.rounded())
+            let freeStr = snapshot.primaryDisk.map { ByteFormatting.formatCompactGB($0.free) } ?? "—"
+            let secondary = peakTemp.map { unit.format($0, decimals: 0) } ?? freeStr
+            return MenuBarRenderedDisplay(
+                topLine: "CPU \(cpuInt)% · RAM \(ramInt)%",
+                bottomLine: secondary,
+                severity: maxSeverity
+            )
 
         case .dualLineCompact:
             return MenuBarRenderedDisplay(

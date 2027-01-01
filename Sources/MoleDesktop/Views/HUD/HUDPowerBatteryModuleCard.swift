@@ -108,7 +108,6 @@ struct HUDPowerBatteryModuleCard: View {
                             .font(.system(size: 10, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(theme.inkPrimary)
-                            .contentTransition(.numericText())
                     }
 
                     Text("·")
@@ -179,7 +178,6 @@ struct HUDPowerBatteryModuleCard: View {
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(theme.inkPrimary)
-                    .contentTransition(.numericText())
 
                 Image(systemName: isDetailOpen ? "chevron.down" : "chevron.right")
                     .font(.system(size: 9, weight: .medium))

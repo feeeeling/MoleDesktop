@@ -88,8 +88,6 @@ struct HUDAudioModuleCard: View {
                             .font(.system(size: 11, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(activeMuted ? theme.inkTertiary : theme.inkPrimary)
-                            .contentTransition(.numericText())
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: effectivePercent)
 
                         Image(systemName: isDetailOpen ? "chevron.down" : "chevron.right")
                             .font(.system(size: 9, weight: .medium))
@@ -925,6 +923,12 @@ struct HUDAudioDetailView: View {
                         }
                         .buttonStyle(HUDGlassActionButtonStyle(emphasis: .neutral, cornerRadius: 8, horizontalPadding: 11, height: 28))
                     }
+
+                    Rectangle()
+                        .fill(glass.hairlineSeparator)
+                        .frame(height: 0.5)
+
+                    SystemPermissionAppDragGuideView(style: .compactHUD)
                 }
             }
         } else if !routing.isEnhancedEngineEnabled {

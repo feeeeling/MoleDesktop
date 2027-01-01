@@ -716,6 +716,27 @@ final class FloatingHUDCoreTests: XCTestCase {
         XCTAssertEqual(dualOut.bottomLine, "RAM 50%")
         XCTAssertEqual(dualOut.severity, .normal)
 
+        // 3b. .trioIntegrated (with thermal and fallback to disk free)
+        let trioOut = MenuBarDisplayFormatter.render(
+            snapshot: normalSnap,
+            config: MenuBarDisplayConfig(layout: .trioIntegrated),
+            thermal: activeFanThermal,
+            unit: .celsius
+        )
+        XCTAssertEqual(trioOut.topLine, "CPU 24% · RAM 50%")
+        XCTAssertEqual(trioOut.bottomLine, "58°C")
+        XCTAssertEqual(trioOut.severity, .normal)
+
+        let trioFallback = MenuBarDisplayFormatter.render(
+            snapshot: normalSnap,
+            config: MenuBarDisplayConfig(layout: .trioIntegrated),
+            thermal: .empty,
+            unit: .celsius
+        )
+        XCTAssertEqual(trioFallback.topLine, "CPU 24% · RAM 50%")
+        XCTAssertEqual(trioFallback.bottomLine, "180 GB")
+        XCTAssertEqual(trioFallback.severity, .normal)
+
         // 4. .thermalAndFan (active fan in °C, then fanless in °F)
         let thermalFanC = MenuBarDisplayFormatter.render(
             snapshot: normalSnap,
@@ -779,6 +800,7 @@ final class FloatingHUDCoreTests: XCTestCase {
     // MARK: - 10. Desktop Mac vs MacBook Power & Battery Snapshot States
 
     func testPowerBatteryDesktopVsMacBookSnapshotStates() {
+        let desktopUptime: Int64 = (3 * 86_400) + (5 * 3_600) + (42 * 60)
         let desktop = PowerBatterySnapshot(
             hasBattery: false,
             isExternalPowerConnected: true,
@@ -786,7 +808,7 @@ final class FloatingHUDCoreTests: XCTestCase {
             isFullyCharged: false,
             systemPowerInWatts: 28.6,
             isLowPowerModeEnabled: false,
-            uptimeSeconds: 3 * 86_400 + 5 * 3_600 + 42 * 60,
+            uptimeSeconds: desktopUptime,
             osThermalPressure: "Nominal"
         )
         XCTAssertFalse(desktop.hasBattery)
@@ -794,25 +816,32 @@ final class FloatingHUDCoreTests: XCTestCase {
         XCTAssertNil(desktop.chargePercent)
         XCTAssertEqual(desktop.formattedUptime, "3d 5h 42m")
 
+        let macBookUptime: Int64 = (6 * 3_600) + (18 * 60)
+        let chargePct: Double = 78.0
+        let maxCapPct: Double = 96.4
+        let tempC: Double = 31.4
+        let volts: Double = 12.64
+        let amps: Double = 2.35
+        let estWatts: Double = 29.7
         let macBookCharging = PowerBatterySnapshot(
             hasBattery: true,
             isExternalPowerConnected: true,
             isCharging: true,
             isFullyCharged: false,
-            chargePercent: 78.0,
+            chargePercent: chargePct,
             timeRemainingMinutes: 46,
             cycleCount: 112,
-            maxCapacityPercent: 96.4,
+            maxCapacityPercent: maxCapPct,
             designCapacityMah: 6075,
             rawMaxCapacityMah: 5856,
             healthCondition: "Good",
-            temperatureC: 31.4,
-            voltageVolts: 12.64,
-            amperageAmps: 2.35,
-            estimatedWatts: 29.7,
+            temperatureC: tempC,
+            voltageVolts: volts,
+            amperageAmps: amps,
+            estimatedWatts: estWatts,
             adapterWatts: 96,
             isLowPowerModeEnabled: false,
-            uptimeSeconds: 6 * 3_600 + 18 * 60,
+            uptimeSeconds: macBookUptime,
             osThermalPressure: "Fair"
         )
         XCTAssertTrue(macBookCharging.hasBattery)
@@ -820,8 +849,76 @@ final class FloatingHUDCoreTests: XCTestCase {
         XCTAssertEqual(macBookCharging.chargePercent ?? -1, 78.0, accuracy: 0.01)
         XCTAssertEqual(macBookCharging.formattedUptime, "6h 18m")
 
-        let freshBoot = PowerBatterySnapshot(uptimeSeconds: 25 * 60)
+        let freshBootUptime: Int64 = 25 * 60
+        let freshBoot = PowerBatterySnapshot(uptimeSeconds: freshBootUptime)
         XCTAssertEqual(freshBoot.formattedUptime, "25m")
+    }
+
+    // MARK: - 10b. CoreBrightness CBBlueLightClient Status Byte Parsing
+
+    func testBlueLightStatusByteLayoutParsing() {
+        // Real macOS capture with Night Shift disabled while schedule window active=1, mode=0, available=1:
+        // Previously misread Int32[1] (bytes 4..7 = mode) instead of byte 1 (enabled).
+        var disabledBytes = [UInt8](repeating: 0, count: 40)
+        disabledBytes[0] = 1   // active = true
+        disabledBytes[1] = 0   // enabled = false
+        disabledBytes[2] = 1   // sunSchedulePermitted = true
+        disabledBytes[4] = 0   // mode = 0 (off)
+        disabledBytes[8] = 22  // from 22:00
+        disabledBytes[16] = 7  // to 07:00
+        disabledBytes[32] = 1  // available = true
+
+        let parsedDisabled = QuickActionsService.parseBlueLightStatusPayload(bytes: disabledBytes)
+        XCTAssertEqual(
+            parsedDisabled,
+            BlueLightStatusPayload(
+                active: true,
+                enabled: false,
+                sunSchedulePermitted: true,
+                mode: 0,
+                available: true
+            )
+        )
+        XCTAssertEqual(
+            QuickActionsService.parseBlueLightStatus(bytes: disabledBytes),
+            NightShiftState(isSupported: true, isEnabled: false)
+        )
+
+        // Night Shift enabled via setEnabled(true): byte 1 flips to 1 while mode remains 0
+        var enabledBytes = disabledBytes
+        enabledBytes[1] = 1
+        XCTAssertEqual(
+            QuickActionsService.parseBlueLightStatus(bytes: enabledBytes),
+            NightShiftState(isSupported: true, isEnabled: true)
+        )
+
+        // Custom schedule configured (mode = 2 at bytes 4..7) while Night Shift currently off (byte 1 = 0)
+        // Must report isEnabled == false (regression guard against reading Int32 offset 1 = mode)
+        var scheduledOffBytes = [UInt8](repeating: 0, count: 40)
+        scheduledOffBytes[0] = 0
+        scheduledOffBytes[1] = 0
+        scheduledOffBytes[4] = 2 // mode = 2
+        scheduledOffBytes[32] = 1
+        let scheduledPayload = QuickActionsService.parseBlueLightStatusPayload(bytes: scheduledOffBytes)
+        XCTAssertEqual(scheduledPayload?.mode, 2)
+        XCTAssertEqual(scheduledPayload?.enabled, false)
+        XCTAssertEqual(
+            QuickActionsService.parseBlueLightStatus(bytes: scheduledOffBytes),
+            NightShiftState(isSupported: true, isEnabled: false)
+        )
+
+        // Unsupported display (available = 0, enabled = 0)
+        let unsupportedBytes = [UInt8](repeating: 0, count: 40)
+        XCTAssertEqual(
+            QuickActionsService.parseBlueLightStatus(bytes: unsupportedBytes),
+            NightShiftState(isSupported: false, isEnabled: false)
+        )
+
+        // Truncated buffer must safely return .unsupported
+        XCTAssertEqual(
+            QuickActionsService.parseBlueLightStatus(bytes: [1, 1, 1, 0]),
+            .unsupported
+        )
     }
 
     // MARK: - 11. Module & Quick-Action Orchestration Filtering & Reordering

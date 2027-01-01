@@ -17,6 +17,7 @@ struct MoleDesktopApp: App {
                     minHeight: MeridianMetrics.minWindowSize.height
                 )
                 .onAppear {
+                    appState.telemetry.setMainWindowVisible(true)
                     appDelegate.installMenuBarHUDIfNeeded(state: appState)
                 }
         }
@@ -129,6 +130,7 @@ struct MoleDesktopApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hudController: HUDPopoverPanelController?
+    private var windowCloseObserver: NSObjectProtocol?
 
     func installMenuBarHUDIfNeeded(state: AppState) {
         guard hudController == nil else { return }
@@ -137,6 +139,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        if windowCloseObserver == nil {
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: nil,
+                queue: .main
+            ) { notification in
+                guard let closedWindow = notification.object as? NSWindow,
+                      !(closedWindow is NSPanel),
+                      closedWindow.level == .normal
+                else { return }
+                Task { @MainActor in
+                    let hasOtherMainWindow = NSApp.windows.contains { win in
+                        win !== closedWindow && win.isVisible && win.canBecomeMain && win.level == .normal && !(win is NSPanel)
+                    }
+                    if !hasOtherMainWindow {
+                        AppState.active?.handleMainWindowDidClose()
+                    }
+                }
+            }
+        }
         if let active = AppState.active {
             active.theme.applySystemAppearance()
             active.theme.applyRuntimeAppIcon()
@@ -150,6 +172,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let observer = windowCloseObserver {
+            NotificationCenter.default.removeObserver(observer)
+            windowCloseObserver = nil
+        }
         hudController?.teardown()
         hudController = nil
         AppState.active?.stopCleanScreenIfNeeded()

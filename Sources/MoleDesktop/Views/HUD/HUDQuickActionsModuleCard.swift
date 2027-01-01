@@ -10,11 +10,8 @@ private struct HUDKeepScreenAwakeCountdownLeaf: View {
 
     @Environment(\.meridianTheme) private var theme
     @Environment(LocalizationStore.self) private var l10n
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
 
     var body: some View {
-        let suppressMotion = reduceMotion || isOffscreenCapture
         let text: String = {
             if !keepAwake.isActive {
                 return isCompact ? "" : l10n.tr("右键定时", "Right-click")
@@ -30,8 +27,6 @@ private struct HUDKeepScreenAwakeCountdownLeaf: View {
                 .font(.system(size: 9.2, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(keepAwake.isActive ? theme.primaryInk : theme.inkTertiary)
-                .contentTransition(.numericText())
-                .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: text)
                 .lineLimit(1)
         }
     }
@@ -43,11 +38,8 @@ private struct HUDKeepSystemAwakeCountdownLeaf: View {
 
     @Environment(\.meridianTheme) private var theme
     @Environment(LocalizationStore.self) private var l10n
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.meridianIsOffscreenCapture) private var isOffscreenCapture
 
     var body: some View {
-        let suppressMotion = reduceMotion || isOffscreenCapture
         let text: String = {
             if !keepAwake.isSystemAwakeActive {
                 return isCompact ? "" : l10n.tr("右键定时", "Right-click")
@@ -63,8 +55,6 @@ private struct HUDKeepSystemAwakeCountdownLeaf: View {
                 .font(.system(size: 9.2, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(keepAwake.isSystemAwakeActive ? theme.primaryInk : theme.inkTertiary)
-                .contentTransition(.numericText())
-                .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: text)
                 .lineLimit(1)
         }
     }
@@ -437,6 +427,12 @@ struct HUDQuickActionsModuleCard: View {
                 .font(.system(size: 10.2, weight: .medium))
                 .foregroundStyle(theme.inkTertiary)
             }
+
+            Rectangle()
+                .fill(glass.hairlineSeparator)
+                .frame(height: 0.5)
+
+            SystemPermissionAppDragGuideView(style: .compactHUD)
         }
         .padding(9)
         .background(glass.cardFill, in: RoundedRectangle(cornerRadius: MeridianMetrics.blockRadius, style: .continuous))

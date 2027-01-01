@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 import MoleDesktopCore
 
-/// Multi-style macOS Menu Bar status label supporting all 5 `MenuBarDisplayLayout` modes:
-/// `.legacySingleLine`, `.dualLineCompact`, `.thermalAndFan`, `.microRing`, and `.iconOnly`,
+/// Multi-style macOS Menu Bar status label supporting all 6 `MenuBarDisplayLayout` modes:
+/// `.legacySingleLine`, `.trioIntegrated`, `.dualLineCompact`, `.thermalAndFan`, `.microRing`, and `.iconOnly`,
 /// with threshold severity colorization, Keep-Awake / System-Awake micro-badges, and jitter-free monospaced digits.
 struct HUDMenuBarLabelView: View {
     let telemetry: TelemetryStore
@@ -52,6 +52,12 @@ struct HUDMenuBarLabelView: View {
             case .legacySingleLine:
                 legacySingleLineContent(
                     text: display.topLine,
+                    severityColor: severityColor
+                )
+
+            case .trioIntegrated:
+                trioIntegratedContent(
+                    secondarySlot: display.bottomLine,
                     severityColor: severityColor
                 )
 
@@ -115,6 +121,77 @@ struct HUDMenuBarLabelView: View {
             }
             awakeMicroBadgeIfNeeded()
         }
+    }
+
+    // MARK: - 2b. Trio Integrated Compact Cluster (Status Trio inspired)
+
+    private func trioIntegratedContent(
+        secondarySlot: String?,
+        severityColor: Color
+    ) -> some View {
+        let cpu = min(100.0, max(0.0, telemetry.snapshot.cpu.usage))
+        let ram = min(100.0, max(0.0, telemetry.snapshot.memory.usedPercent))
+        let peakTemp = thermalFan.snapshot.peakCPUTempC
+            ?? thermalFan.snapshot.peakOverallTempC
+            ?? telemetry.snapshot.thermal?.cpuTemp
+
+        let cpuSev = config.colorizeByThreshold ? config.thresholds.severityForCPU(cpu) : .normal
+        let ramSev = config.colorizeByThreshold ? config.thresholds.severityForMemory(ram) : .normal
+        let tempSev = (config.colorizeByThreshold ? peakTemp.map { config.thresholds.severityForTemperature($0) } : nil) ?? .normal
+
+        let compactSecondary: String = {
+            if let temp = peakTemp {
+                let converted = preferences.temperatureUnit == .fahrenheit ? (temp * 9.0 / 5.0 + 32.0) : temp
+                return String(format: "%.0f°", converted)
+            }
+            if let secondarySlot, !secondarySlot.isEmpty {
+                return secondarySlot
+                    .replacingOccurrences(of: " GB", with: "G")
+                    .replacingOccurrences(of: " TB", with: "T")
+            }
+            return "—"
+        }()
+
+        return HStack(spacing: 4) {
+            MenuBarTrioMicroBars(
+                cpuFraction: cpu / 100.0,
+                ramFraction: ram / 100.0,
+                cpuColor: color(for: cpuSev),
+                ramColor: ramSev == .normal ? Color.primary.opacity(0.68) : color(for: ramSev),
+                suppressMotion: suppressMotion
+            )
+
+            VStack(alignment: .trailing, spacing: -1.5) {
+                Text(String(format: "%2.0f%%", cpu))
+                    .font(.system(size: 8.4, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(color(for: cpuSev))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Text(String(format: "%2.0f%%", ram))
+                    .font(.system(size: 8.2, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(ramSev == .normal ? Color.primary.opacity(0.70) : color(for: ramSev))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(height: 18, alignment: .center)
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.22))
+                .frame(width: 0.6, height: 11)
+
+            Text(compactSecondary)
+                .font(.system(size: 9.8, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tempSev == .normal ? severityColor : color(for: tempSev))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            awakeMicroBadgeIfNeeded()
+        }
+        .padding(.horizontal, 1.5)
     }
 
     // MARK: - 3. Dual-Line Compact (Centered cleanly within 22pt menu bar height)
@@ -258,7 +335,7 @@ struct HUDMenuBarLabelView: View {
     private func awakeMicroBadgeIfNeeded() -> some View {
         if config.showKeepAwakeBadge
             && keepAwake.isAnyAwakeActive
-            && (config.layout == .thermalAndFan || config.layout == .microRing)
+            && (config.layout == .thermalAndFan || config.layout == .microRing || config.layout == .trioIntegrated)
         {
             Image(systemName: keepAwake.isActive ? "sun.max.fill" : "cup.and.saucer.fill")
                 .font(.system(size: 9.5, weight: .semibold))
@@ -298,6 +375,43 @@ struct HUDMenuBarLabelView: View {
             parts.append("Keep System Awake")
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Precision 2-bar vertical micro equalizer for `.trioIntegrated` menu bar layout:
+/// - Left capsule bar tracks CPU utilization
+/// - Right capsule bar tracks Unified Memory utilization
+private struct MenuBarTrioMicroBars: View {
+    let cpuFraction: Double
+    let ramFraction: Double
+    let cpuColor: Color
+    let ramColor: Color
+    let suppressMotion: Bool
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            singleBar(fraction: cpuFraction, tint: cpuColor)
+            singleBar(fraction: ramFraction, tint: ramColor)
+        }
+        .frame(width: 7.5, height: 13, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    private func singleBar(fraction: Double, tint: Color) -> some View {
+        let clamped = min(1.0, max(0.14, fraction))
+        let totalHeight: CGFloat = 13
+        let fillHeight = max(2.2, totalHeight * CGFloat(clamped))
+
+        return ZStack(alignment: .bottom) {
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.18))
+                .frame(width: 2.6, height: totalHeight)
+
+            Capsule(style: .continuous)
+                .fill(tint)
+                .frame(width: 2.6, height: fillHeight)
+                .animation(suppressMotion ? nil : .easeOut(duration: 0.22), value: clamped)
+        }
     }
 }
 

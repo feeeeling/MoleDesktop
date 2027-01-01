@@ -42,8 +42,6 @@ struct HomeCPUCard: View {
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(scrubbedCPUValue != nil ? theme.primaryInk : cpuUsageTint(displayedUsage))
-                        .contentTransition(.numericText(value: displayedUsage))
-                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedUsage)
                         .frame(minWidth: 78, alignment: .trailing)
                 }
                 .frame(height: 28)
@@ -104,8 +102,6 @@ struct HomeCPUCard: View {
                                 Text(singleCoreDetailLabel(core))
                                     .fontWeight(.semibold)
                                     .foregroundStyle(theme.inkPrimary)
-                                    .contentTransition(.numericText(value: core.utilization))
-                                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: core.utilization)
                             }
                             .transition(.opacity)
                         } else if let pAvg, let eAvg {
@@ -116,8 +112,6 @@ struct HomeCPUCard: View {
                                 )
                             )
                             .foregroundStyle(theme.inkSecondary)
-                            .contentTransition(.numericText())
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: "\(Int(pAvg.rounded()))-\(Int(eAvg.rounded()))")
                             .transition(.opacity)
                         } else {
                             Text(cpuCoreSummary(cpu))
@@ -134,8 +128,6 @@ struct HomeCPUCard: View {
                             )
                             .fontWeight(.semibold)
                             .foregroundStyle(theme.primaryInk)
-                            .contentTransition(.numericText(value: gpuUsage))
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: gpuUsage)
                             .frame(minWidth: 66, alignment: .trailing)
                         }
                     }
@@ -149,8 +141,6 @@ struct HomeCPUCard: View {
                         )
                     )
                     .foregroundStyle(theme.inkTertiary)
-                    .contentTransition(.numericText())
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: "\(cpu.load1)-\(cpu.load5)-\(cpu.load15)")
                     .frame(height: 14, alignment: .leading)
                 }
                 .font(.system(size: 10.2, weight: .medium))
@@ -298,16 +288,12 @@ struct HomeMemoryCard: View {
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(scrubbedMemValue != nil ? theme.series2 : theme.inkPrimary)
-                        .contentTransition(.numericText(value: displayedPercent))
-                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedPercent)
                         .frame(minWidth: 62, alignment: .leading)
                     Spacer(minLength: 4)
                     Text("\(ByteFormatting.format(displayedUsedBytes)) / \(ByteFormatting.format(mem.total))")
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(theme.inkSecondary)
-                        .contentTransition(.numericText())
-                        .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: displayedUsedBytes)
                         .lineLimit(1)
                 }
                 .frame(height: 28)
@@ -353,8 +339,6 @@ struct HomeMemoryCard: View {
                 .font(.system(size: 11, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(theme.inkPrimary)
-                .contentTransition(.numericText())
-                .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: value)
         }
     }
 

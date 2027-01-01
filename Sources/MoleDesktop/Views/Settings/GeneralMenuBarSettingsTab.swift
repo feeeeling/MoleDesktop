@@ -187,6 +187,9 @@ struct GeneralMenuBarSettingsTab: View {
                     }
                 }
 
+                // 2b. System Permissions & Direct Drag-to-Settings Guide
+                systemPermissionsOverviewCard
+
                 // 3. Keyboard Shortcuts Cheat-Sheet
                 sectionGroup(title: l10n.tr("全局快捷键速查", "Keyboard Shortcuts")) {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 8) {
@@ -210,6 +213,169 @@ struct GeneralMenuBarSettingsTab: View {
             hoveredLanguage = nil
             hoveredMenuBarLayout = nil
         }
+    }
+
+    // MARK: - System Permissions Overview & Drag-to-Settings Card
+
+    private var systemPermissionsOverviewCard: some View {
+        let btStatus = state.systemControls.bluetooth.authorizationStatus
+        let audioTapStatus = state.audioRouting.tapPermissionState
+        let hasFDA = state.systemControls.hasFullDiskAccess
+        let hasAX = state.systemControls.isAccessibilityTrusted
+
+        let btPill: (String, WorkbenchStatusTone) = {
+            switch btStatus {
+            case .allowedAlways: return (l10n.tr("已授权", "Granted"), .healthy)
+            case .notDetermined: return (l10n.tr("未请求", "Not Requested"), .neutral)
+            case .denied, .restricted: return (l10n.tr("未开启", "Not Granted"), .caution)
+            }
+        }()
+        let audioPill: (String, WorkbenchStatusTone) = {
+            switch audioTapStatus {
+            case .active: return (l10n.tr("已启用", "Active"), .healthy)
+            case .notRequested: return (l10n.tr("按需启用", "On Demand"), .neutral)
+            case .denied: return (l10n.tr("需要授权", "Needs Access"), .caution)
+            case .unsupportedOS: return (l10n.tr("系统不支持", "Unsupported"), .neutral)
+            }
+        }()
+
+        return sectionGroup(title: l10n.tr("系统权限与快捷授权", "System Permissions & Quick Grant")) {
+            VStack(alignment: .leading, spacing: 8) {
+                permissionAuditRow(
+                    icon: "wave.3.right",
+                    title: l10n.tr("蓝牙权限", "Bluetooth"),
+                    detail: l10n.tr("读取已配对外设电量并在悬浮面板中一键连接/断开。", "Reads paired peripheral battery and toggles device connections in HUD."),
+                    statusLabel: btPill.0,
+                    tone: btPill.1,
+                    actionTitle: btStatus == .notDetermined ? l10n.tr("请求授权", "Request") : l10n.tr("打开设置", "Settings"),
+                    action: {
+                        if btStatus == .notDetermined {
+                            state.systemControls.requestBluetoothAuthorization()
+                        } else {
+                            state.systemControls.openBluetoothPrivacySettings()
+                        }
+                    }
+                )
+
+                HairlineDivider()
+
+                permissionAuditRow(
+                    icon: "slider.vertical.3",
+                    title: l10n.tr("系统音频录制 (Process Tap)", "System Audio Recording"),
+                    detail: l10n.tr("仅在开启分应用音量或防回声对齐时按需使用，绝不录音上传。", "Opt-in only for per-app volume/routing and ms delay sync; never records."),
+                    statusLabel: audioPill.0,
+                    tone: audioPill.1,
+                    actionTitle: l10n.tr("打开设置", "Settings"),
+                    action: { state.audioRouting.openSystemAudioCapturePrivacySettings() }
+                )
+
+                HairlineDivider()
+
+                permissionAuditRow(
+                    icon: "externaldrive.badge.checkmark",
+                    title: l10n.tr("完全磁盘访问权限", "Full Disk Access"),
+                    detail: l10n.tr("用于完整扫描受保护的资源库目录、应用残留与磁盘空间分布。", "Enables scanning protected Library folders, app leftovers, and Disk Map."),
+                    statusLabel: hasFDA ? l10n.tr("已授权", "Granted") : l10n.tr("未开启", "Not Granted"),
+                    tone: hasFDA ? .healthy : .caution,
+                    actionTitle: l10n.tr("打开设置", "Settings"),
+                    action: { state.systemControls.openFullDiskAccessSettings() }
+                )
+
+                HairlineDivider()
+
+                permissionAuditRow(
+                    icon: "keyboard",
+                    title: l10n.tr("辅助功能权限", "Accessibility"),
+                    detail: l10n.tr("仅用于「清洁键盘」模式下临时安全拦截按键输入。", "Required only to safely block keystrokes during Clean Keyboard mode."),
+                    statusLabel: hasAX ? l10n.tr("已授权", "Granted") : l10n.tr("未开启", "Not Granted"),
+                    tone: hasAX ? .healthy : .neutral,
+                    actionTitle: l10n.tr("打开设置", "Settings"),
+                    action: { state.systemControls.openAccessibilitySettings() }
+                )
+
+                HairlineDivider()
+
+                HStack(alignment: .top, spacing: 10) {
+                    SystemPermissionAppDragGuideView(style: .standardBanner)
+                    Spacer(minLength: 4)
+                    Button {
+                        Task {
+                            await state.systemControls.refreshPermissionsAndSystemTogglesOnForeground()
+                            state.audioRouting.refreshPermissionStateOnForeground()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(l10n.tr("刷新状态", "Recheck"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                    }
+                    .buttonStyle(PrismSecondaryButtonStyle(cornerRadius: 7.5, horizontalPadding: 9, height: 26, surface: .block))
+                }
+                .padding(.top, 2)
+            }
+        }
+        .onAppear {
+            guard !isOffscreenCapture else { return }
+            Task {
+                await state.systemControls.refreshPermissionsAndSystemTogglesOnForeground()
+                state.audioRouting.refreshPermissionStateOnForeground()
+            }
+        }
+    }
+
+    private func permissionAuditRow(
+        icon: String,
+        title: String,
+        detail: String,
+        statusLabel: String,
+        tone: WorkbenchStatusTone,
+        actionTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let statusSymbol: String = {
+            switch tone {
+            case .healthy: return "checkmark.circle.fill"
+            case .caution, .danger: return "exclamationmark.circle.fill"
+            case .neutral, .primary: return "circle"
+            }
+        }()
+
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(theme.block)
+                    .frame(width: 26, height: 26)
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.inkSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .workbenchBody(weight: .medium)
+                    SemanticStatusPill(statusLabel, systemImage: statusSymbol, tone: tone)
+                }
+                Text(detail)
+                    .workbenchCaption()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Button(action: action) {
+                HStack(spacing: 3.5) {
+                    Text(actionTitle)
+                        .font(.system(size: 11, weight: .medium))
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 8.8, weight: .semibold))
+                }
+            }
+            .buttonStyle(PrismSecondaryButtonStyle(cornerRadius: 7, horizontalPadding: 9, height: 24, surface: .block))
+        }
+        .padding(.vertical, 3)
     }
 
     // MARK: - Upgraded Menu Bar & Floating Control Center Settings
@@ -259,8 +425,6 @@ struct GeneralMenuBarSettingsTab: View {
         )
         let severityTint = severityColor(for: content.severity)
         let severitySoft = severitySoftColor(for: content.severity)
-        let cpuFraction = min(1.0, max(0.0, state.telemetry.snapshot.cpu.usage / 100.0))
-        let awakeActive = state.keepAwake.isAnyAwakeActive && config.showKeepAwakeBadge
 
         return sectionGroup(title: l10n.tr("实时菜单栏仿真预览", "Live Menu Bar Preview")) {
             VStack(alignment: .leading, spacing: 8) {
@@ -272,64 +436,14 @@ struct GeneralMenuBarSettingsTab: View {
 
                     Spacer(minLength: 8)
 
-                    HStack(spacing: 6) {
-                        if config.layout == .microRing {
-                            ZStack {
-                                Circle()
-                                    .stroke(theme.inset, lineWidth: 2.2)
-                                Circle()
-                                    .trim(from: 0, to: cpuFraction)
-                                    .stroke(severityTint, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                                    .rotationEffect(.degrees(-90))
-                            }
-                            .frame(width: 14, height: 14)
-
-                            if !content.topLine.isEmpty {
-                                Text(content.topLine)
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(config.colorizeByThreshold && content.severity != .normal ? severityTint : theme.inkPrimary)
-                                    .contentTransition(.numericText())
-                            }
-                        } else {
-                            Image(systemName: awakeActive ? (state.keepAwake.isActive ? "sun.max.fill" : "cup.and.saucer.fill") : "sparkle")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(awakeActive ? theme.warningInk : severityTint)
-
-                            if config.layout == .dualLineCompact || (config.layout == .thermalAndFan && content.bottomLine != nil) {
-                                VStack(alignment: .leading, spacing: -1) {
-                                    Text(content.topLine)
-                                        .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(config.colorizeByThreshold && content.severity != .normal ? severityTint : theme.inkPrimary)
-                                    if let bottom = content.bottomLine {
-                                        Text(bottom)
-                                            .font(.system(size: 8.4, weight: .semibold, design: .monospaced))
-                                            .foregroundStyle(theme.inkSecondary)
-                                    }
-                                }
-                                .fixedSize()
-                            } else if !content.topLine.isEmpty {
-                                Text(content.topLine)
-                                    .font(.system(size: 11.2, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(config.colorizeByThreshold && content.severity != .normal ? severityTint : theme.inkPrimary)
-                                    .contentTransition(.numericText())
-                            }
-                        }
-
-                        if awakeActive && config.layout == .microRing {
-                            Image(systemName: "sun.max.fill")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(theme.warningInk)
-                        }
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: 24)
-                    .background(severitySoft, in: Capsule(style: .continuous))
-                    .overlay(Capsule(style: .continuous).strokeBorder(severityTint.opacity(0.28), lineWidth: 0.75))
-                    .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: config.layout)
-                    .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: config.legacyStyle)
+                    HUDMenuBarLabelView(state: state)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .frame(minHeight: 24)
+                        .background(severitySoft, in: Capsule(style: .continuous))
+                        .overlay(Capsule(style: .continuous).strokeBorder(severityTint.opacity(0.28), lineWidth: 0.75))
+                        .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: config.layout)
+                        .animation(WorkbenchMotion.tabSlide(reduceMotion: effectiveReduceMotion), value: config.legacyStyle)
 
                     Image(systemName: "wifi")
                         .font(.system(size: 10.5))
@@ -1011,6 +1125,7 @@ struct GeneralMenuBarSettingsTab: View {
     private func sampleText(for layout: MenuBarDisplayLayout) -> String {
         switch layout {
         case .legacySingleLine: return "34% · 65% · 128 GB"
+        case .trioIntegrated: return "▮▮ 34/65 | 46°"
         case .dualLineCompact: return "CPU 34% / RAM 65%"
         case .thermalAndFan: return "46°C · 1200 RPM"
         case .microRing: return "◔ 34%"

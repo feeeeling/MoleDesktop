@@ -27,8 +27,6 @@ struct KeepAwakeCountdownLeaf: View {
             .font(.system(size: 10.8, weight: .semibold))
             .monospacedDigit()
             .foregroundStyle(keepAwake.isActive ? theme.warningInk : theme.inkTertiary)
-            .contentTransition(.numericText())
-            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: label)
             .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 2.5)

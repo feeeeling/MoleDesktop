@@ -123,6 +123,24 @@ final class StorageWorkbenchStore {
         }
     }
 
+    /// Releases heavy transient scan trees & verbose log buffers when the main window closes while idle.
+    func releaseTransientCachesWhenWindowClosed() {
+        if !isAnalyzing {
+            analyzeRootNode = nil
+            analyzeBreadcrumbs.removeAll(keepingCapacity: false)
+            focusedDiskNodePath = nil
+            diskMapLoadState = .idle
+        }
+        if !isScanningClean && !isExecutingClean && !isExecutingDeepClean {
+            if cleanLogs.count > 120 {
+                cleanLogs.removeAll(keepingCapacity: false)
+            }
+        }
+        if !isScanningPurge {
+            purgeCLIOutput = ""
+        }
+    }
+
     deinit {
         cleanScanTask?.cancel()
         cleanWorkerTask?.cancel()

@@ -53,17 +53,16 @@ struct PrismRowHoverSensor: NSViewRepresentable {
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
-            if let trackingArea {
-                removeTrackingArea(trackingArea)
+            if trackingArea == nil {
+                let area = NSTrackingArea(
+                    rect: .zero,
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                    owner: self,
+                    userInfo: nil
+                )
+                addTrackingArea(area)
+                trackingArea = area
             }
-            let area = NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            )
-            addTrackingArea(area)
-            trackingArea = area
             reconcilePointerContainment()
         }
 
@@ -715,11 +714,9 @@ public extension View {
 
 // MARK: - 7. Restrained Activity & Scanning Indicators
 
-/// Precision breathing status dot with delicate expanding halo (strictly static under Reduce Motion).
+/// Precision status dot with soft optical halo (zero continuous display-cycle redraws).
 public struct PrismPulseIndicator: View {
     @Environment(\.meridianTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isPulsing = false
 
     private let color: Color?
     private let size: CGFloat
@@ -734,32 +731,16 @@ public struct PrismPulseIndicator: View {
     public var body: some View {
         let dotColor = color ?? theme.successFill
         ZStack {
-            if isActive && !reduceMotion {
+            if isActive {
                 Circle()
-                    .stroke(dotColor.opacity(isPulsing ? 0.0 : 0.45), lineWidth: 1.2)
-                    .frame(width: size, height: size)
-                    .scaleEffect(isPulsing ? 2.1 : 1.0)
-                    .animation(
-                        .easeOut(duration: 1.7).repeatForever(autoreverses: false),
-                        value: isPulsing
-                    )
+                    .fill(dotColor.opacity(0.22))
+                    .frame(width: size * 1.75, height: size * 1.75)
             }
             Circle()
                 .fill(dotColor)
                 .frame(width: size, height: size)
         }
-        .frame(width: size * 1.45, height: size * 1.45)
-        .onAppear {
-            if isActive && !reduceMotion {
-                isPulsing = true
-            }
-        }
-        .onChange(of: isActive) { _, active in
-            isPulsing = active && !reduceMotion
-        }
-        .onChange(of: reduceMotion) { _, reduced in
-            isPulsing = isActive && !reduced
-        }
+        .frame(width: size * 1.75, height: size * 1.75)
         .accessibilityHidden(true)
     }
 }

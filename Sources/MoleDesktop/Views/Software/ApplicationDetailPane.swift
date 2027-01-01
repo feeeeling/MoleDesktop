@@ -504,15 +504,31 @@ struct ApplicationDetailPane: View {
 
     private var leftoverReadErrorsBanner: some View {
         let errors = store.selectedAppLeftoverReadErrors
-        return VStack(alignment: .leading, spacing: 4) {
-            SemanticStatusPill(
-                l10n.tr("\(errors.count) 个资源库目录受权限限制", "\(errors.count) Library Folders Unreadable"),
-                systemImage: "exclamationmark.triangle.fill",
-                tone: .caution
-            )
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                SemanticStatusPill(
+                    l10n.tr("\(errors.count) 个资源库目录受权限限制", "\(errors.count) Library Folders Unreadable"),
+                    systemImage: "exclamationmark.triangle.fill",
+                    tone: .caution
+                )
+                Spacer(minLength: 0)
+                Button {
+                    store.openFullDiskAccessSettings()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "externaldrive.badge.checkmark")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(l10n.tr("完全磁盘访问权限", "Full Disk Access"))
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                }
+                .buttonStyle(PrismSecondaryButtonStyle(cornerRadius: 7, horizontalPadding: 9, height: 24, surface: .card))
+            }
             Text(errors.first ?? "")
                 .workbenchCaption(tint: theme.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            SystemPermissionAppDragGuideView(style: .standardBanner)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

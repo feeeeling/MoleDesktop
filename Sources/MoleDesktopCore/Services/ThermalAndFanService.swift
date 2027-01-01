@@ -645,8 +645,8 @@ public final class AppleSMCReader: @unchecked Sendable {
 public final class IOHIDThermalReader: @unchecked Sendable {
     private typealias CreateFn = @convention(c) (CFAllocator?) -> UnsafeMutableRawPointer?
     private typealias SetMatchingFn = @convention(c) (UnsafeMutableRawPointer, CFDictionary) -> Void
-    private typealias CopyServicesFn = @convention(c) (UnsafeMutableRawPointer) -> CFArray?
-    private typealias CopyPropertyFn = @convention(c) (UnsafeMutableRawPointer, CFString) -> CFTypeRef?
+    private typealias CopyServicesFn = @convention(c) (UnsafeMutableRawPointer) -> Unmanaged<CFArray>?
+    private typealias CopyPropertyFn = @convention(c) (UnsafeMutableRawPointer, CFString) -> Unmanaged<CFTypeRef>?
     private typealias CopyEventFn = @convention(c) (UnsafeMutableRawPointer, Int64, Int32, Int64) -> UnsafeMutableRawPointer?
     private typealias GetFloatValueFn = @convention(c) (UnsafeMutableRawPointer, UInt32) -> Double
 
@@ -686,59 +686,69 @@ public final class IOHIDThermalReader: @unchecked Sendable {
 
     public func readSensors() -> [ThermalSensorReading] {
         guard let sym = Self.resolvedSymbols else { return [] }
-        guard let client = sym.create(kCFAllocatorDefault) else { return [] }
-        defer { Unmanaged<AnyObject>.fromOpaque(client).release() }
+        return autoreleasepool {
+            guard let client = sym.create(kCFAllocatorDefault) else { return [] }
+            defer { Unmanaged<AnyObject>.fromOpaque(client).release() }
 
-        let matching: CFDictionary = ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5] as CFDictionary
-        sym.setMatching(client, matching)
+            let matching: CFDictionary = ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5] as CFDictionary
+            sym.setMatching(client, matching)
 
-        guard let services = sym.copyServices(client) as? [AnyObject], !services.isEmpty else {
-            return []
-        }
-
-        // Group duplicate product names safely with stable indices
-        var seenCountByName: [String: Int] = [:]
-        var readings: [ThermalSensorReading] = []
-        readings.reserveCapacity(services.count)
-
-        for item in services {
-            let servicePtr = Unmanaged.passUnretained(item).toOpaque()
-            guard let rawProduct = sym.copyProperty(servicePtr, "Product" as CFString) as? String else {
-                continue
+            // Both CopyServices and CopyProperty follow the CoreFoundation Create/Copy (+1) ownership rule.
+            // Taking retained values prevents leaking CFArray, IOHIDServiceClient, and CFString objects on every poll.
+            guard let servicesCF = sym.copyServices(client)?.takeRetainedValue() else {
+                return []
             }
-            let product = rawProduct.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !product.isEmpty else { continue }
+            let services = servicesCF as [AnyObject]
+            guard !services.isEmpty else {
+                return []
+            }
 
-            // Event type 15 = kIOHIDEventTypeTemperature, field 15 << 16 = kIOHIDEventFieldTemperatureLevel
-            guard let eventPtr = sym.copyEvent(servicePtr, 15, 0, 0) else { continue }
-            let tempC = sym.getFloatValue(eventPtr, UInt32(15 << 16))
-            Unmanaged<AnyObject>.fromOpaque(eventPtr).release()
+            // Group duplicate product names safely with stable indices
+            var seenCountByName: [String: Int] = [:]
+            var readings: [ThermalSensorReading] = []
+            readings.reserveCapacity(services.count)
 
-            guard tempC.isFinite && tempC > 1.0 && tempC < 140.0 else { continue }
+            for item in services {
+                let servicePtr = Unmanaged.passUnretained(item).toOpaque()
+                guard let rawProductRef = sym.copyProperty(servicePtr, "Product" as CFString)?.takeRetainedValue(),
+                      let rawProduct = rawProductRef as? String
+                else {
+                    continue
+                }
+                let product = rawProduct.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !product.isEmpty else { continue }
 
-            let occurrence = seenCountByName[product, default: 0]
-            seenCountByName[product] = occurrence + 1
-            let uniqueID = occurrence == 0 ? "hid.\(product)" : "hid.\(product)#\(occurrence)"
-            let category = Self.classifySensorName(product)
-            let displayName = occurrence == 0 ? product : "\(product) (\(occurrence + 1))"
+                // Event type 15 = kIOHIDEventTypeTemperature, field 15 << 16 = kIOHIDEventFieldTemperatureLevel
+                guard let eventPtr = sym.copyEvent(servicePtr, 15, 0, 0) else { continue }
+                let tempC = sym.getFloatValue(eventPtr, UInt32(15 << 16))
+                Unmanaged<AnyObject>.fromOpaque(eventPtr).release()
 
-            readings.append(
-                ThermalSensorReading(
-                    id: uniqueID,
-                    name: displayName,
-                    category: category,
-                    celsius: tempC,
-                    source: .iohid,
-                    rawKey: product
+                guard tempC.isFinite && tempC > 1.0 && tempC < 140.0 else { continue }
+
+                let occurrence = seenCountByName[product, default: 0]
+                seenCountByName[product] = occurrence + 1
+                let uniqueID = occurrence == 0 ? "hid.\(product)" : "hid.\(product)#\(occurrence)"
+                let category = Self.classifySensorName(product)
+                let displayName = occurrence == 0 ? product : "\(product) (\(occurrence + 1))"
+
+                readings.append(
+                    ThermalSensorReading(
+                        id: uniqueID,
+                        name: displayName,
+                        category: category,
+                        celsius: tempC,
+                        source: .iohid,
+                        rawKey: product
+                    )
                 )
-            )
-        }
-
-        return readings.sorted { lhs, rhs in
-            if lhs.category != rhs.category {
-                return lhs.category.rawValue < rhs.category.rawValue
             }
-            return lhs.celsius > rhs.celsius
+
+            return readings.sorted { lhs, rhs in
+                if lhs.category != rhs.category {
+                    return lhs.category.rawValue < rhs.category.rawValue
+                }
+                return lhs.celsius > rhs.celsius
+            }
         }
     }
 

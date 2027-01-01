@@ -7,10 +7,20 @@ import MoleDesktopCore
 /// falling back cleanly to a subtle SF Symbol when an app bundle icon is absent.
 struct SoftwareAppIconView: View {
     @MainActor
-    private final class IconCache {
+    final class IconCache {
         static let shared = IconCache()
-        private let images = NSCache<NSString, NSImage>()
+        private let images: NSCache<NSString, NSImage> = {
+            let cache = NSCache<NSString, NSImage>()
+            cache.countLimit = 120
+            cache.totalCostLimit = 16 * 1024 * 1024
+            return cache
+        }()
         private var misses = Set<String>()
+
+        func clearAll() {
+            images.removeAllObjects()
+            misses.removeAll()
+        }
 
         func icon(for appPath: String) -> NSImage? {
             if let cached = images.object(forKey: appPath as NSString) {
@@ -30,6 +40,9 @@ struct SoftwareAppIconView: View {
                         return img
                     }
                 }
+            }
+            if misses.count >= 256 {
+                misses.removeAll(keepingCapacity: false)
             }
             misses.insert(appPath)
             return nil

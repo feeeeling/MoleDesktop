@@ -132,6 +132,9 @@ final class AppState {
 
         AppState.active = self
 
+        self.telemetry.menuBarLayoutProvider = { [weak hudPrefs] in
+            hudPrefs?.menuBarConfig.layout ?? .legacySingleLine
+        }
         self.telemetry.onLegacyMenuBarStyleChanged = { [weak hudPrefs] style in
             if hudPrefs?.legacyMenuBarMetricStyle != style {
                 hudPrefs?.legacyMenuBarMetricStyle = style
@@ -198,6 +201,7 @@ final class AppState {
     }
 
     func openMainWindow() {
+        telemetry.setMainWindowVisible(true)
         NSApp.activate(ignoringOtherApps: true)
         if let handler = navigation.openMainWindowHandler {
             handler()
@@ -211,6 +215,12 @@ final class AppState {
         }) {
             window.makeKeyAndOrderFront(nil)
         }
+    }
+
+    func handleMainWindowDidClose() {
+        telemetry.setMainWindowVisible(false)
+        storage.releaseTransientCachesWhenWindowClosed()
+        softwareMaintenance.releaseTransientCachesWhenWindowClosed()
     }
 
     func startCleanScreen() {

@@ -49,6 +49,7 @@ final class AudioRoutingStore {
     @ObservationIgnored private let onAudioHardwareChanged: @MainActor () -> Void
     @ObservationIgnored private let liveServicesEnabled: Bool
     @ObservationIgnored private var activeAppRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var appDidBecomeActiveObserver: NSObjectProtocol?
 
     init(
         preferences: HUDPreferencesStore,
@@ -81,11 +82,25 @@ final class AudioRoutingStore {
                     }
                 }
             }
+
+            self.appDidBecomeActiveObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.refreshPermissionStateOnForeground()
+                }
+            }
         }
     }
 
     deinit {
         activeAppRefreshTask?.cancel()
+        if let observer = appDidBecomeActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     // MARK: - Computed Projections
@@ -522,6 +537,18 @@ final class AudioRoutingStore {
     func openSystemAudioCapturePrivacySettings() {
         if let url = URL(string: AudioTapPermissionState.systemAudioCapturePrivacyURLString) {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Re-checks System Audio Capture permission automatically when returning from System Settings.
+    func refreshPermissionStateOnForeground() {
+        guard liveServicesEnabled else { return }
+        if case .denied = tapPermissionState {
+            reconcileProcessTaps()
+        } else if preferences.audioRouting.enhancedAudioEngineEnabled {
+            reconcileProcessTaps()
+        } else {
+            tapPermissionState = processRoutingService.currentPermissionState()
         }
     }
 

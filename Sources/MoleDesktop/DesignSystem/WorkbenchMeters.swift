@@ -96,8 +96,6 @@ public struct HealthMeridianGauge: View {
                     .font(.system(size: size * 0.31, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(theme.inkPrimary)
-                    .contentTransition(.numericText(value: Double(score)))
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: reduceMotion), value: score)
                 if size >= 78 {
                     Text(l10n.tr("健康分", "HEALTH"))
                         .font(.system(size: max(8, size * 0.085), weight: .bold))

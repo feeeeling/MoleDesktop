@@ -11,7 +11,9 @@ typealias SystemStatusSnapshot = StatusSnapshot
 @MainActor
 final class TelemetryStore {
     private static let metricStyleDefaultsKey = "MoleDesktop.MenuBarMetricStyle"
-    private static let pollIntervalNanoseconds: UInt64 = 5_000_000_000
+    private static let foregroundPollIntervalNanoseconds: UInt64 = 5_000_000_000
+    private static let backgroundNativePollIntervalNanoseconds: UInt64 = 10_000_000_000
+    private static let backgroundIdlePollIntervalNanoseconds: UInt64 = 30_000_000_000
     private static let maxHistorySamples = 36
 
     var snapshot: SystemStatusSnapshot
@@ -30,6 +32,9 @@ final class TelemetryStore {
 
     @ObservationIgnored private let statusService: SystemStatusService
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private var isMainWindowVisible: Bool = true
+    @ObservationIgnored private var isHUDVisible: Bool = false
+    @ObservationIgnored var menuBarLayoutProvider: @MainActor () -> MenuBarDisplayLayout = { .legacySingleLine }
     @ObservationIgnored var onLegacyMenuBarStyleChanged: ((MenuBarMetricStyle) -> Void)?
 
     init(
@@ -116,6 +121,26 @@ final class TelemetryStore {
         appendHistorySample(from: merged)
     }
 
+    func setMainWindowVisible(_ visible: Bool) {
+        guard isMainWindowVisible != visible else { return }
+        isMainWindowVisible = visible
+        if visible && isAutoRefreshEnabled {
+            startPolling()
+        }
+    }
+
+    func setHUDVisible(_ visible: Bool) {
+        guard isHUDVisible != visible else { return }
+        isHUDVisible = visible
+        if visible && isAutoRefreshEnabled {
+            startPolling()
+        }
+    }
+
+    private var hasVisibleSurface: Bool {
+        isMainWindowVisible || isHUDVisible
+    }
+
     func setAutoRefresh(_ enabled: Bool) {
         isAutoRefreshEnabled = enabled
         if enabled {
@@ -132,9 +157,20 @@ final class TelemetryStore {
             while !Task.isCancelled {
                 guard let self else { break }
                 if self.isAutoRefreshEnabled {
-                    await self.refreshNow()
+                    if self.hasVisibleSurface {
+                        await self.refreshNow()
+                        try? await Task.sleep(nanoseconds: Self.foregroundPollIntervalNanoseconds)
+                    } else if self.menuBarLayoutProvider() == .iconOnly {
+                        // Neither main window nor HUD is open and menu bar shows icon only: skip subprocesses.
+                        try? await Task.sleep(nanoseconds: Self.backgroundIdlePollIntervalNanoseconds)
+                    } else {
+                        // Background menu bar readout: lightweight in-process native sample (zero status-go subprocess).
+                        await self.refreshNativeLightweight()
+                        try? await Task.sleep(nanoseconds: Self.backgroundNativePollIntervalNanoseconds)
+                    }
+                } else {
+                    try? await Task.sleep(nanoseconds: Self.backgroundNativePollIntervalNanoseconds)
                 }
-                try? await Task.sleep(nanoseconds: Self.pollIntervalNanoseconds)
             }
         }
     }
@@ -151,6 +187,33 @@ final class TelemetryStore {
         snapshot = updated
         lastUpdatedAt = Date()
         appendHistorySample(from: updated)
+        isRefreshing = false
+    }
+
+    private func refreshNativeLightweight() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        let svc = statusService
+        let native = await Task.detached(priority: .utility) {
+            svc.instantNativeSnapshot()
+        }.value
+        mergeLiveNativeMetrics(
+            cpu: native.cpu,
+            memory: native.memory,
+            diskIO: nil,
+            network: nil,
+            thermal: nil,
+            topProcesses: nil
+        )
+        if !native.disks.isEmpty {
+            var updated = snapshot
+            updated.disks = native.disks
+            updated.healthScore = native.healthScore
+            updated.healthScoreMsg = native.healthScoreMsg
+            updated.uptime = native.uptime
+            updated.uptimeSeconds = native.uptimeSeconds
+            snapshot = updated
+        }
         isRefreshing = false
     }
 

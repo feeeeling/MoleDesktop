@@ -192,8 +192,6 @@ struct HomeSystemRow: View {
                         Text(disk.displayName).workbenchCaption(weight: .semibold, tint: theme.inkPrimary)
                         Text(l10n.tr("可用 \(ByteFormatting.format(disk.free))", "\(ByteFormatting.format(disk.free)) free"))
                             .workbenchCaption()
-                            .contentTransition(.numericText())
-                            .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: disk.free)
                     }
                 }
                 Spacer(minLength: 0)
@@ -255,8 +253,6 @@ private struct TelemetryStripCard: View {
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(primaryValue == "—" ? theme.inkTertiary : theme.inkPrimary)
-                    .contentTransition(.numericText())
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: primaryValue)
                     .lineLimit(1)
                     .minimumScaleFactor(0.86)
                     .frame(height: 18, alignment: .leading)
@@ -265,8 +261,6 @@ private struct TelemetryStripCard: View {
                     .font(.system(size: 10.2, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(theme.inkTertiary)
-                    .contentTransition(.numericText())
-                    .animation(WorkbenchMotion.dataMeter(reduceMotion: suppressMotion), value: subtitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(height: 14, alignment: .leading)

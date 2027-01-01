@@ -97,22 +97,12 @@ struct HomeProcessesAndActions: View {
                                     .font(.system(size: 11.8, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(theme.inkSecondary)
-                                    .contentTransition(.numericText())
-                                    .animation(
-                                        WorkbenchMotion.dataMeter(reduceMotion: suppressMotion),
-                                        value: proc.memoryBytes ?? Int64((proc.memory * 100).rounded())
-                                    )
                                     .frame(width: Layout.memoryWidth, alignment: .trailing)
 
                                 Text(String(format: "%.1f%%", proc.cpu))
                                     .font(.system(size: 12, weight: .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(proc.cpu >= 60 ? theme.warningInk : theme.inkPrimary)
-                                    .contentTransition(.numericText(value: proc.cpu))
-                                    .animation(
-                                        WorkbenchMotion.dataMeter(reduceMotion: suppressMotion),
-                                        value: proc.cpu
-                                    )
                                     .frame(width: Layout.cpuWidth, alignment: .trailing)
                             }
                             .padding(.horizontal, 8)

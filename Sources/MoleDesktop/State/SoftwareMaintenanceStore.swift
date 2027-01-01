@@ -169,6 +169,16 @@ final class SoftwareMaintenanceStore {
         }
     }
 
+    /// Releases heavy transient caches when the main workbench window closes while idle.
+    func releaseTransientCachesWhenWindowClosed() {
+        if !isScanningOptimize && !isExecutingOptimize && optimizeLogs.count > 120 {
+            optimizeLogs.removeAll(keepingCapacity: false)
+        }
+        if !isLoadingApps && !isExecutingUninstall {
+            SoftwareAppIconView.IconCache.shared.clearAll()
+        }
+    }
+
     // MARK: - Computed Software Projections
 
     var filteredApps: [InstalledApp] {

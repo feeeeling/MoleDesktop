@@ -131,6 +131,8 @@ final class HUDTelemetryCoordinator {
                 lastRememberedDetailPage = nil
                 activeDetailPage = nil
             }
+            // Release transient process table when HUD is closed to minimize idle memory
+            topProcesses.removeAll(keepingCapacity: false)
             restartPollingLoopImmediately()
         }
     }
@@ -180,60 +182,76 @@ final class HUDTelemetryCoordinator {
     func sampleTick() async {
         let schedule = currentSchedule
         let sortKey = processSortKey
-        let shouldSampleProcesses = schedule.isForegroundActive
-        let diskMon = diskIOMonitor
-        let netMon = networkMonitor
-        let procMon = processMonitor
-        let native = nativeMetrics
+        let isForeground = schedule.isForegroundActive
+        let shouldRecordTrend = schedule.shouldRecordTrendPoint
+        let menuBarLayout = preferences.menuBarConfig.layout
+        let menuBarNeedsThermal = (menuBarLayout == .thermalAndFan || menuBarLayout == .trioIntegrated)
+        let fanNeedsBackgroundCurve = !thermalFan.mode.isAutomatic
+        let shouldSampleThermal = isForeground || menuBarNeedsThermal || fanNeedsBackgroundCurve || shouldRecordTrend
+        let shouldSampleIOAndNet = isForeground || shouldRecordTrend
 
-        let sampled = await Task.detached(priority: .utility) {
-            let io = diskMon.sample()
-            let net = netMon.sample()
-            let procs = shouldSampleProcesses ? procMon.sampleTopProcesses(limit: 10, sortBy: sortKey) : nil
-            let base = native.captureEnrichedNativeSnapshot(
-                diskIO: io,
-                networkTraffic: net,
-                topProcesses: procs?.map(\.asProcessMetric)
-            )
-            return (io, net, procs, base)
-        }.value
-
-        self.diskIO = sampled.0
-        self.networkTraffic = sampled.1
-        if let procs = sampled.2 {
-            self.topProcesses = procs
+        guard shouldSampleIOAndNet || shouldSampleThermal else {
+            return
         }
 
-        // Refresh read-only thermal sensors & run hysteresis fan curve when active
-        await thermalFan.refreshNow()
+        if shouldSampleIOAndNet {
+            let diskMon = diskIOMonitor
+            let netMon = networkMonitor
+            let procMon = processMonitor
+            let native = nativeMetrics
 
-        // Feed fast live telemetry into TelemetryStore when foreground is open without overwriting richer CLI hardware details
-        let thermalMetrics = thermalFan.snapshot.asThermalMetrics
-        if schedule.isForegroundActive {
-            telemetry.mergeLiveNativeMetrics(
-                cpu: sampled.3.cpu,
-                memory: sampled.3.memory,
-                diskIO: sampled.0?.asDiskIOMetrics,
-                network: sampled.1?.interfaces,
-                thermal: thermalMetrics,
-                topProcesses: sampled.2?.map(\.asProcessMetric)
-            )
+            let sampled = await Task.detached(priority: .utility) {
+                let io = diskMon.sample()
+                let net = netMon.sample()
+                let procs = isForeground ? procMon.sampleTopProcesses(limit: 10, sortBy: sortKey) : nil
+                let base = native.captureEnrichedNativeSnapshot(
+                    diskIO: io,
+                    networkTraffic: net,
+                    topProcesses: procs?.map(\.asProcessMetric)
+                )
+                return (io, net, procs, base)
+            }.value
+
+            self.diskIO = sampled.0
+            self.networkTraffic = sampled.1
+            if let procs = sampled.2 {
+                self.topProcesses = procs
+            }
+
+            if shouldSampleThermal {
+                await thermalFan.refreshNow()
+            }
+
+            let thermalMetrics = thermalFan.snapshot.asThermalMetrics
+            if isForeground {
+                telemetry.mergeLiveNativeMetrics(
+                    cpu: sampled.3.cpu,
+                    memory: sampled.3.memory,
+                    diskIO: sampled.0?.asDiskIOMetrics,
+                    network: sampled.1?.interfaces,
+                    thermal: thermalMetrics,
+                    topProcesses: sampled.2?.map(\.asProcessMetric)
+                )
+            }
+
+            if shouldRecordTrend {
+                let point = HUDTelemetryPoint(
+                    timestamp: Date(),
+                    cpuPercent: sampled.3.cpu.usage,
+                    gpuPercent: telemetry.snapshot.primaryValidGPUUsage,
+                    memoryPercent: sampled.3.memory.usedPercent,
+                    networkRxBytesPerSec: sampled.1?.rxBytesPerSec ?? 0,
+                    networkTxBytesPerSec: sampled.1?.txBytesPerSec ?? 0,
+                    diskReadBytesPerSec: sampled.0?.readBytesPerSec ?? 0,
+                    diskWriteBytesPerSec: sampled.0?.writeBytesPerSec ?? 0,
+                    peakTemperatureC: thermalFan.snapshot.peakCPUTempC ?? thermalFan.snapshot.peakOverallTempC
+                )
+                history.record(point)
+            }
+        } else if shouldSampleThermal {
+            await thermalFan.refreshNow()
         }
 
-        if schedule.shouldRecordTrendPoint {
-            let point = HUDTelemetryPoint(
-                timestamp: Date(),
-                cpuPercent: sampled.3.cpu.usage,
-                gpuPercent: telemetry.snapshot.primaryValidGPUUsage,
-                memoryPercent: sampled.3.memory.usedPercent,
-                networkRxBytesPerSec: sampled.1?.rxBytesPerSec ?? 0,
-                networkTxBytesPerSec: sampled.1?.txBytesPerSec ?? 0,
-                diskReadBytesPerSec: sampled.0?.readBytesPerSec ?? 0,
-                diskWriteBytesPerSec: sampled.0?.writeBytesPerSec ?? 0,
-                peakTemperatureC: thermalFan.snapshot.peakCPUTempC ?? thermalFan.snapshot.peakOverallTempC
-            )
-            history.record(point)
-        }
         lastUpdatedAt = Date()
     }
 

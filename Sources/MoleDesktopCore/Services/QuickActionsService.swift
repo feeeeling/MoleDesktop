@@ -51,6 +51,42 @@ public struct NightShiftState: Sendable, Equatable {
     public static let unsupported = NightShiftState(isSupported: false, isEnabled: false)
 }
 
+/// Verified byte-level representation of CoreBrightness `CBBlueLightClient` `Status` struct
+/// (`{?=BBBi{?={?=ii}{?=ii}}QB}`, 40 bytes on arm64/x86_64):
+/// - offset 0: `BOOL active` (1 byte)
+/// - offset 1: `BOOL enabled` (1 byte, toggled by `setEnabled:`)
+/// - offset 2: `BOOL sunSchedulePermitted` (1 byte)
+/// - offset 3: padding (1 byte)
+/// - offset 4..7: `int mode` (4 bytes; 0 = off, 1 = sunset-to-sunrise, 2 = custom)
+/// - offset 8..23: `Schedule` (`from.hour`, `from.minute`, `to.hour`, `to.minute`)
+/// - offset 24..31: `unsigned long long disableFlags` (8 bytes)
+/// - offset 32: `BOOL available` (1 byte)
+public struct BlueLightStatusPayload: Sendable, Equatable {
+    public let active: Bool
+    public let enabled: Bool
+    public let sunSchedulePermitted: Bool
+    public let mode: Int32
+    public let available: Bool
+
+    public init(
+        active: Bool,
+        enabled: Bool,
+        sunSchedulePermitted: Bool,
+        mode: Int32,
+        available: Bool
+    ) {
+        self.active = active
+        self.enabled = enabled
+        self.sunSchedulePermitted = sunSchedulePermitted
+        self.mode = mode
+        self.available = available
+    }
+
+    public var asNightShiftState: NightShiftState {
+        NightShiftState(isSupported: available || enabled, isEnabled: enabled)
+    }
+}
+
 /// Safe native service for macOS quick actions (Dark Mode, Lock Screen, Screen Saver, Night Shift,
 /// Low Power Mode guidance, Accessibility checks, and Finder-safe Trash inspection/emptying).
 public final class QuickActionsService: @unchecked Sendable {
@@ -128,25 +164,57 @@ public final class QuickActionsService: @unchecked Sendable {
 
     // MARK: - Night Shift (Safe Dynamic CoreBrightness Bridge)
 
+    /// Minimum raw byte length required to read `active`, `enabled`, `sunSchedulePermitted`, `mode`,
+    /// `schedule`, `disableFlags`, and `available` from `CBBlueLightClient`'s 40-byte `Status` struct.
+    public static let blueLightStatusStructSize = 40
+
+    public static func parseBlueLightStatusPayload(bytes: [UInt8]) -> BlueLightStatusPayload? {
+        guard bytes.count >= blueLightStatusStructSize else { return nil }
+        let active = bytes[0] != 0
+        let enabled = bytes[1] != 0
+        let sunSchedulePermitted = bytes[2] != 0
+        let mode: Int32 =
+            Int32(bytes[4])
+            | (Int32(bytes[5]) << 8)
+            | (Int32(bytes[6]) << 16)
+            | (Int32(bytes[7]) << 24)
+        let available = bytes[32] != 0
+        return BlueLightStatusPayload(
+            active: active,
+            enabled: enabled,
+            sunSchedulePermitted: sunSchedulePermitted,
+            mode: mode,
+            available: available
+        )
+    }
+
+    public static func parseBlueLightStatus(bytes: [UInt8]) -> NightShiftState {
+        guard let payload = parseBlueLightStatusPayload(bytes: bytes) else {
+            return .unsupported
+        }
+        return payload.asNightShiftState
+    }
+
     public func readNightShiftState() -> NightShiftState {
         guard let client = makeBlueLightClient() else {
             return .unsupported
         }
         // CBBlueLightClient Status struct is 40 bytes on arm64/x86_64:
-        // int active (0..3), int enabled (4..7), int sunSchedulePermitted (8..11), ...
-        var statusBuffer = [Int32](repeating: 0, count: 16)
+        // byte 0 = BOOL active, byte 1 = BOOL enabled, byte 2 = BOOL sunSchedulePermitted,
+        // byte 3 = pad, bytes 4..7 = int mode, bytes 8..23 = Schedule, bytes 24..31 = disableFlags,
+        // byte 32 = BOOL available.
+        var statusBytes = [UInt8](repeating: 0, count: 48)
         let selector = NSSelectorFromString("getBlueLightStatus:")
         guard client.responds(to: selector) else { return .unsupported }
         let imp = client.method(for: selector)
         typealias GetStatusFn = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer) -> Bool
         let fn = unsafeBitCast(imp, to: GetStatusFn.self)
-        let ok = statusBuffer.withUnsafeMutableBytes { raw in
+        let ok = statusBytes.withUnsafeMutableBytes { raw in
             guard let base = raw.baseAddress else { return false }
             return fn(client, selector, base)
         }
         guard ok else { return .unsupported }
-        let enabled = statusBuffer[1] != 0
-        return NightShiftState(isSupported: true, isEnabled: enabled)
+        return Self.parseBlueLightStatus(bytes: statusBytes)
     }
 
     public func setNightShiftEnabled(_ enabled: Bool) async -> QuickActionOutcome {
@@ -187,15 +255,34 @@ public final class QuickActionsService: @unchecked Sendable {
         }
     }
 
-    // MARK: - Accessibility Permission Helper
+    // MARK: - Accessibility & Privacy Permission Helpers
 
     public func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
     }
 
+    /// Non-invasive, zero-prompt Full Disk Access probe using the system TCC database read check.
+    public func hasFullDiskAccess() -> Bool {
+        access("/Library/Application Support/com.apple.TCC/TCC.db", R_OK) == 0
+    }
+
     @MainActor
     public func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @MainActor
+    public func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @MainActor
+    public func openAppManagementSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles") {
             NSWorkspace.shared.open(url)
         }
     }

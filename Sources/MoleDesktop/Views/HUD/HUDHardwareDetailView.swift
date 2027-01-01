@@ -1249,7 +1249,12 @@ private struct HUDProcessIconView: View {
     @MainActor
     private final class ProcessIconCache {
         static let shared = ProcessIconCache()
-        private let cache = NSCache<NSString, NSImage>()
+        private let cache: NSCache<NSString, NSImage> = {
+            let c = NSCache<NSString, NSImage>()
+            c.countLimit = 64
+            c.totalCostLimit = 8 * 1024 * 1024
+            return c
+        }()
 
         func icon(for path: String) -> NSImage? {
             if let hit = cache.object(forKey: path as NSString) {
@@ -1277,11 +1282,11 @@ private struct HUDProcessIconView: View {
                 .frame(width: size, height: size)
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: max(4, size * 0.24), style: .continuous)
+                Circle()
                     .fill(theme.inset)
                     .frame(width: size, height: size)
                 Image(systemName: fallbackSymbol)
-                    .font(.system(size: size * 0.52, weight: .semibold))
+                    .font(.system(size: size * 0.50, weight: .medium))
                     .foregroundStyle(theme.inkSecondary)
             }
         }
